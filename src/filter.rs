@@ -116,6 +116,10 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// Whether the pattern anchors at the start of what it tests (a `^…`
+    /// regex). Anchored patterns skip the combined "namespace name" haystack —
+    /// whose leading namespace would otherwise satisfy the anchor on every row
+    /// of a namespace — and match the name and cells individually.
     /// The text the user typed inside the markers — the fuzzy needle, the
     /// quoted text, or the regex source.
     pub fn text(&self) -> &str {
@@ -124,6 +128,10 @@ impl Pattern {
             Pattern::Literal(lit) => lit.text(),
             Pattern::Regex(re) => re.as_str(),
         }
+    }
+
+    pub fn is_anchored(&self) -> bool {
+        matches!(self, Pattern::Regex(re) if re.as_str().starts_with('^'))
     }
 }
 
@@ -698,8 +706,8 @@ fn regex_end(input: &str, start: usize) -> Option<usize> {
     fallback
 }
 
-/// Classify one text term: `/re/` is a regex, `~text` fuzzy, `a|b` either
-/// text, and plain or `"quoted"` text a literal.
+/// Classify one text term: `/re/` is a regex, `~text` fuzzy, `^text` a
+/// prefix match, `a|b` either text, and plain or `"quoted"` text a literal.
 fn pattern(tok: &str) -> Result<Pattern, String> {
     if let Some(rest) = tok.strip_prefix('"') {
         // The closing quote is optional — the term may still be being typed.
@@ -708,6 +716,19 @@ fn pattern(tok: &str) -> Result<Pattern, String> {
             return Err("expected text between the quotes".into());
         }
         return Ok(Pattern::Literal(Literal::new(text)));
+    }
+    if let Some(rest) = tok.strip_prefix('^') {
+        // `^text`: rows whose name (or any cell) *starts* with text —
+        // anchored, case-insensitive, and escaped, so `^v1.` is literal.
+        if rest.is_empty() {
+            return Err("expected text after '^'".into());
+        }
+        let source = format!("^{}", regex::escape(rest));
+        return regex::RegexBuilder::new(&source)
+            .case_insensitive(true)
+            .build()
+            .map(|re| Pattern::Regex(Box::new(re)))
+            .map_err(|_| format!("bad prefix '{tok}'"));
     }
     if is_regex(tok) {
         let source = &tok[1..tok.len() - 1];

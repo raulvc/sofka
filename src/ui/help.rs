@@ -183,7 +183,7 @@ pub(crate) fn build_help(app: &App, width: usize) -> (Vec<Line<'static>>, String
         } else if action == Action::AutoRefresh && scope == "diff" {
             "toggle refresh (keep the comparison baseline)"
         } else if action == Action::Filter && scope == "table" {
-            "filter rows: text contiguous, a|b either, ~fuzzy; label:text searches labels locally"
+            "filter rows: text contiguous, ^prefix, a|b either, ~fuzzy; label:text searches labels locally"
         } else if scope == "table"
             && (action == Action::AllNamespaces || Action::FAVORITE_NAMESPACES.contains(&action))
         {
