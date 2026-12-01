@@ -1,3 +1,41 @@
+<!-- FORK:BEGIN — personal fork notes; keep this block above everything else -->
+
+> **Personal fork** of [nklmilojevic/sofka](https://github.com/nklmilojevic/sofka).
+> Extras over upstream:
+>
+> - **External log formatter (native)** — pipe every JSON log record through a
+>   local tool (`cor`, `jq`, `pino-pretty`, …):
+>
+>   ```toml
+>   [logs]
+>   format_command = ["cor", "--color", "always"]   # on by default; `J` toggles
+>   ```
+>
+>   ANSI colors pass through; oversized or failing records fall back to the
+>   raw line.
+> - **`x` stops a port-forward from the `f` picker** — `● ` marks the mapping
+>   whose forward is running; no detour through `:pf`.
+> - **Configurable table columns** — custom columns can sit first, and cell
+>   values get per-column colors:
+>
+>   ```toml
+>   [views."v1/pods"]
+>   replace = true
+>
+>   [[views."v1/pods".columns]]
+>   name = "KIND"
+>   path = "/metadata/labels/kind"
+>   colors = { canary = "yellow" }   # skin swatch or #rrggbb; others keep the row color
+>   ```
+>
+> Install from a release binary (fastest, linux x86_64):
+> `curl -sSL https://github.com/raulvc/sofka/releases/download/v0.41.0-fork.1/sofka-v0.41.0-fork.1-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C ~/.local/bin`
+>
+> Or build from source (any platform, tracks `main` between releases):
+> `cargo install --git https://github.com/raulvc/sofka --locked --force sofka`
+
+<!-- FORK:END -->
+
 # sofka
 
 A Kubernetes TUI written in Rust, on [`kube-rs`](https://kube.rs) and
