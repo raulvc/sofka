@@ -182,7 +182,10 @@ impl App {
             crate::filter::Pattern::Fuzzy(t) if t.is_ascii() => subseq_mask(t),
             _ => 0,
         };
-        {
+        // Anchored patterns (`^…`) test the name and cells individually — the
+        // combined "namespace name" haystack would let the namespace satisfy
+        // the anchor for every pod it contains.
+        if !pat.is_anchored() {
             let mut hay = self.hay_buf.borrow_mut();
             self.write_fuzzy_hay(o, &mut hay);
             if subseq_mask(&hay) & pat_mask == pat_mask && self.pattern_matches(pat, &hay) {

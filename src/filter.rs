@@ -68,6 +68,10 @@ impl Pattern {
             Pattern::Regex(re) => re.as_str(),
         }
     }
+
+    pub fn is_anchored(&self) -> bool {
+        matches!(self, Pattern::Regex(re) if re.as_str().starts_with('^'))
+    }
 }
 
 impl PartialEq for Pattern {
@@ -606,6 +610,19 @@ fn pattern(tok: &str) -> Result<Pattern, String> {
             return Err("expected text between the quotes".into());
         }
         return Ok(Pattern::Literal(Literal::new(text)));
+    }
+    if let Some(rest) = tok.strip_prefix('^') {
+        // `^text`: rows whose name (or any cell) *starts* with text —
+        // anchored, case-insensitive, and escaped, so `^v1.` is literal.
+        if rest.is_empty() {
+            return Err("expected text after '^'".into());
+        }
+        let source = format!("^{}", regex::escape(rest));
+        return regex::RegexBuilder::new(&source)
+            .case_insensitive(true)
+            .build()
+            .map(|re| Pattern::Regex(Box::new(re)))
+            .map_err(|_| format!("bad prefix '{tok}'"));
     }
     if is_regex(tok) {
         let source = &tok[1..tok.len() - 1];

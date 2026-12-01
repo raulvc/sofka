@@ -167,6 +167,7 @@ See [Node drain options](features.md#node-drain-options) for defaults and limits
 | -------------------- | --------------------------------------------------------------------------- |
 | `enter`              | start the selected mapping, or ask for remote and local ports for "Custom…" |
 | `e`                  | edit only the local port of a declared mapping                              |
+| `x`                  | stop the running forward for the selected mapping (`● ` rows)               |
 | `j` / `k`, `↓` / `↑` | select a mapping                                                            |
 | `PgDn` / `PgUp`      | move one page down / up                                                     |
 | `esc` / `q`          | close the picker                                                            |
@@ -219,7 +220,7 @@ was started from. See [Manifest browser](features.md#manifest-browser).
 
 ## Logs view
 
-`/` filter (substring · `/regex/` · `!invert`) · `s`/`f` autoscroll · `w` wrap · `ctrl-f`/`ctrl-b` page · `←`/`→` or `h`/`l` scroll sideways (unwrapped) ·
+`/` filter (text · `^prefix` · `/regex/` · `!invert`) · `s`/`f` autoscroll · `w` wrap · `ctrl-f`/`ctrl-b` page · `←`/`→` or `h`/`l` scroll sideways (unwrapped) ·
 `J` JSON view (raw/record/pretty) · `Ctrl+Z` warning/error filter · `m` visual marker · `t` timestamps · `x` stop/resume stream · `z` clear buffer · `c` copy buffer · `V` select lines ·
 `a` default/all containers (pods with a default-container annotation) ·
 `ctrl-s` save to a file in `save_dir` · `F` fullscreen (no chrome, clean text selection) ·

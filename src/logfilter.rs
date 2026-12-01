@@ -363,6 +363,15 @@ impl LogMatcher {
                 Ok(re) => Kind::Regex(re),
                 Err(_) => Kind::BadRegex,
             }
+        } else if let Some(text) = rest.strip_prefix('^') {
+            let source = format!("^{}", regex::escape(text));
+            match regex::RegexBuilder::new(&source)
+                .case_insensitive(true)
+                .build()
+            {
+                Ok(re) => Kind::Regex(re),
+                Err(_) => Kind::BadRegex,
+            }
         } else {
             Kind::Substr(Substring::new(rest))
         };
@@ -390,7 +399,17 @@ impl LogMatcher {
         match &self.kind {
             Kind::All => true,
             Kind::Substr(s) => s.matches(line),
-            Kind::Regex(re) => re.is_match(line),
+            Kind::Regex(re) => {
+                re.is_match(line)
+                    || (re.as_str().starts_with('^')
+                        // A `^` anchors before sofka's own `[ns/pod:ctr] `
+                        // display prefix, which no message starts with — retry
+                        // against the message that follows the prefix.
+                        && line.starts_with('[')
+                        && line
+                            .find("] ")
+                            .is_some_and(|end| re.is_match(&line[end + 2..])))
+            }
             Kind::BadRegex => false,
         }
     }
@@ -463,6 +482,19 @@ mod tests {
     }
 
     #[test]
+    fn caret_prefix_matches_line_and_message_starts() {
+        let m = LogMatcher::new("^go");
+        // Through the `[ns/pod:ctr] ` display prefix (message retry) …
+        assert!(m.matches("[ns/pod:app] go-campaign-1"));
+        assert!(!m.matches("[ns/pod:app] ago-campaign-1"));
+        // … and against a line that itself starts with the text.
+        assert!(m.matches("go-campaign-1 booting"));
+        // Escaped: a literal dot in the prefix text stays literal.
+        assert!(LogMatcher::new("^v1.").matches("[x] v1.2 done"));
+        assert!(!LogMatcher::new("^v1.").matches("[x] v125 done"));
+    }
+
+    #[test]
     fn substring_is_case_insensitive() {
         let m = LogMatcher::new("Error");
         assert!(m.matches("an ERROR happened"));
@@ -481,6 +513,28 @@ mod tests {
         let m = LogMatcher::new("/level=(warn|error)/");
         assert!(m.matches("ts=1 level=ERROR msg=boom"));
         assert!(!m.matches("ts=1 level=info msg=ok"));
+    }
+
+    #[test]
+    fn anchored_regex_matches_the_message_after_the_source_prefix() {
+        let m = LogMatcher::new("/^ERROR/");
+        assert!(m.matches("[ns/pod:app] ERROR boom"));
+        assert!(m.matches("[ns/pod:app] error boom"));
+        assert!(!m.matches("[ns/pod:app] all good"));
+        assert!(!m.matches("[ns/pod:app] an ERROR happened"));
+    }
+
+    #[test]
+    fn anchored_regex_still_matches_the_source_prefix() {
+        let m = LogMatcher::new(r"/^\[ns/pod:app\]/");
+        assert!(m.matches("[ns/pod:app] whatever"));
+        assert!(!m.matches("[ns/other:app] whatever"));
+    }
+
+    #[test]
+    fn unanchored_regex_still_spans_prefix_and_message() {
+        let m = LogMatcher::new("/ERROR boom/");
+        assert!(m.matches("[ns/pod:app] ERROR boom"));
     }
 
     #[test]
