@@ -675,6 +675,7 @@ for those operations.
 | `half_page_up`   | unbound          |
 | `page_down`      | `pagedown`       |
 | `page_up`        | `pageup`         |
+| `toggle`         | `x`              |
 | `up`             | `k`, `up`        |
 
 ### `[keys.port_forwards]`

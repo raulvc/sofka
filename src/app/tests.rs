@@ -2663,6 +2663,59 @@ fn occupy_port(busy: &BusyPorts, port: u16) {
         .extend(LOOPBACKS.map(|address| (address, port)));
 }
 
+#[tokio::test]
+async fn port_forward_picker_x_stops_the_running_forward() {
+    let port = 8080;
+    let (mut app, _rx) = test_app();
+    stub_busy_ports(&mut app);
+    app.switch_kind("services");
+    apply(
+        &mut app,
+        json!({
+            "apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": "web", "namespace": "default", "resourceVersion": "1"},
+            "spec": {"ports": [{"port": port}]}
+        }),
+    );
+    app.table_state.select(Some(0));
+    app.handle_key(press(KeyCode::Char('f'))).unwrap();
+    app.handle_key(press(KeyCode::Enter)).unwrap();
+    assert_eq!(app.port_forwards.len(), 1);
+    app.handle_key(press(KeyCode::Char('f'))).unwrap();
+    assert!(app.picker_forward_active(&format!("{port}:{port}")));
+    app.handle_key(press(KeyCode::Char('x'))).unwrap();
+    assert!(app.port_forwards.is_empty());
+    assert!(app.flash.contains("stopped port-forward"), "{}", app.flash);
+    assert_eq!(app.mode, Mode::PortForwardPicker);
+    assert!(!app.picker_forward_active(&format!("{port}:{port}")));
+}
+
+#[tokio::test]
+async fn port_forward_picker_x_without_a_running_forward_is_a_noop() {
+    let port = 8080;
+    let (mut app, _rx) = test_app();
+    stub_busy_ports(&mut app);
+    app.switch_kind("services");
+    apply(
+        &mut app,
+        json!({
+            "apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": "web", "namespace": "default", "resourceVersion": "1"},
+            "spec": {"ports": [{"port": port}]}
+        }),
+    );
+    app.table_state.select(Some(0));
+    app.handle_key(press(KeyCode::Char('f'))).unwrap();
+    app.handle_key(press(KeyCode::Char('x'))).unwrap();
+    assert!(app.port_forwards.is_empty());
+    assert!(
+        app.flash.contains("no active port-forward"),
+        "{}",
+        app.flash
+    );
+    assert_eq!(app.mode, Mode::PortForwardPicker);
+}
+
 #[test]
 fn default_port_binder_reports_a_held_port_in_use() {
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -5325,6 +5378,75 @@ async fn adjacent_reverse_rules_resolve_a_qualified_source_group() {
             .unwrap()
             .iter()
             .any(|path| path.contains("cluster.x-k8s.io"))
+    );
+}
+
+#[tokio::test]
+async fn view_column_colors_tint_matching_values() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let (mut app, _rx) = test_app();
+    let cfg: crate::config::Config = toml::from_str(
+        r##"
+        [[views."v1/pods".columns]]
+        name = "KIND"
+        path = "/metadata/labels/routing"
+        colors = { canary = "yellow", hotfix = "#ff00ff" }
+        "##,
+    )
+    .unwrap();
+    let (views, warnings) = crate::views::compile(&cfg.views);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    app.user_views = views;
+    app.switch_kind("pods");
+    for (name, routing) in [
+        ("pod-a", "canary"),
+        ("pod-b", "stable"),
+        ("pod-c", "hotfix"),
+    ] {
+        apply(
+            &mut app,
+            json!({"apiVersion":"v1","kind":"Pod","metadata":{"name":name,"namespace":"default","labels":{"routing":routing}},
+            "spec":{"nodeName":"node-3","containers":[{"name":"app"}]},
+            "status":{"phase":"Running","containerStatuses":[{"ready":true,"state":{"running":{}}}],
+            "conditions":[{"type":"Ready","status":"True"}]}}),
+        );
+    }
+    // The selected row's highlight overrides per-cell fg (as it does for the
+    // built-in status colors), so nothing is selected for this check.
+    app.table_state.select(None);
+    let mut terminal = Terminal::new(TestBackend::new(140, 20)).unwrap();
+    terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let cells = terminal.backend().buffer().content().to_vec();
+    let chars: Vec<char> = cells
+        .iter()
+        .map(|c| c.symbol().chars().next().unwrap_or(' '))
+        .collect();
+    let text: String = chars.iter().collect();
+    // Buffer cells hold one glyph each, but `find` answers in bytes; map the
+    // match back through the char positions before indexing cells.
+    let fg_of = |word: &str| {
+        text.find(word)
+            .map(|byte_i| cells[text[..byte_i].chars().count()].style().fg)
+    };
+    for word in ["canary", "hotfix", "stable"] {
+        let byte_i = text.find(word).unwrap();
+        let cell_i = text[..byte_i].chars().count();
+        eprintln!(
+            "word {word}: cell {cell_i} (row {} col {}) symbol {:?} fg {:?}",
+            cell_i / 140,
+            cell_i % 140,
+            cells[cell_i].symbol(),
+            cells[cell_i].style().fg
+        );
+    }
+    assert_eq!(fg_of("canary"), Some(Some(crate::theme::yellow())));
+    assert_eq!(
+        fg_of("hotfix"),
+        Some(Some(ratatui::style::Color::Rgb(255, 0, 255)))
+    );
+    assert_eq!(
+        fg_of("stable"),
+        Some(Some(crate::theme::row_color("Running")))
     );
 }
 
@@ -20394,6 +20516,7 @@ async fn user_view_wins_over_printer_columns() {
                 condition_field: None,
                 default: None,
                 regex: None,
+                colors: Default::default(),
             }],
             ..Default::default()
         })),
@@ -21778,6 +21901,49 @@ async fn column_comparisons_see_updated_cells_not_cached_ones() {
     assert_eq!(row_names(&app), Vec::<String>::new());
     retype_filter(&mut app, "status=CrashLoopBackOff");
     assert_eq!(row_names(&app), ["api"]);
+}
+
+#[tokio::test]
+async fn caret_filter_matches_name_prefixes() {
+    let (mut app, _rx) = test_app();
+    app.switch_kind("pods");
+    // The third pod's *namespace* starts with the prefix text; an anchored
+    // filter must not match a row through its namespace.
+    for (name, namespace) in [
+        ("go-campaign-context-resolver-1", "default"),
+        ("go-campaign-context-resolver-2", "default"),
+        ("campaign-geostore-worker", "go-campaign-platform"),
+        ("other-api", "default"),
+    ] {
+        apply(
+            &mut app,
+            json!({"apiVersion":"v1","kind":"Pod","metadata":{"name":name,"namespace":namespace},
+            "spec":{"nodeName":"node-3"},"status":{"phase":"Running"}}),
+        );
+    }
+    retype_filter(&mut app, "^go");
+    assert_eq!(
+        row_names(&app),
+        [
+            "go-campaign-context-resolver-1",
+            "go-campaign-context-resolver-2"
+        ]
+    );
+    retype_filter(&mut app, "/^go/");
+    assert_eq!(
+        row_names(&app),
+        [
+            "go-campaign-context-resolver-1",
+            "go-campaign-context-resolver-2"
+        ]
+    );
+    retype_filter(&mut app, "^other");
+    assert_eq!(row_names(&app), ["other-api"]);
+    // "worker" only appears mid-name — prefix matching must not find it.
+    retype_filter(&mut app, "^worker");
+    assert_eq!(row_names(&app), Vec::<String>::new());
+    retype_filter(&mut app, "^campaign");
+    assert_eq!(row_names(&app), ["campaign-geostore-worker"]);
 }
 
 #[tokio::test]
@@ -46146,6 +46312,150 @@ async fn log_json_shortcut_formats_primitive_arrays_with_trailing_whitespace() {
     for (i, raw) in raw_lines.iter().enumerate() {
         assert_eq!(app.logs.display_line(i), *raw);
     }
+}
+
+#[tokio::test]
+async fn log_json_records_format_without_a_press_when_enabled_from_config() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.seed_pretty();
+    app.logs.format_command = vec!["tr".into(), "a-z".into(), "A-Z".into()];
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"hi"}"#.into()]);
+    assert_eq!(app.logs.display_line(0), r#"[app] {"MSG":"HI"}"#);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.display_line(0), r#"[app] {"msg":"hi"}"#);
+}
+
+#[tokio::test]
+async fn log_json_formats_records_larger_than_the_builtin_limit() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["tr".into(), "a-z".into(), "A-Z".into()];
+    let big = format!(r#"[app] {{"stacktrace":"{}"}}"#, "x".repeat(8192));
+    assert!(big.len() > 4096);
+    shortcut_log_lines(&mut app, vec![big]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert!(app.logs.display_line(0).contains(r#""STACKTRACE":"#));
+}
+
+#[tokio::test]
+async fn log_json_huge_records_survive_a_tool_that_never_reads_stdin() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["false".into()];
+    let huge = format!(r#"[app] {{"stacktrace":"{}"}}"#, "x".repeat(200_000));
+    assert!(huge.len() > 64 * 1024);
+    shortcut_log_lines(&mut app, vec![huge]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert!(
+        app.logs
+            .display_line(0)
+            .starts_with(r#"[app] {"stacktrace":"xx"#)
+    );
+}
+
+#[tokio::test]
+async fn log_json_pretty_formats_records_larger_than_the_old_builtin_limit() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    let big = format!(r#"{{"stacktrace":"{}"}}"#, "x".repeat(8192));
+    shortcut_log_lines(&mut app, vec![big]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert!(app.logs.display_line(0).contains('\n'));
+}
+
+#[tokio::test]
+async fn log_json_external_formats_records_larger_than_the_old_external_limit() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["tr".into(), "a-z".into(), "A-Z".into()];
+    // Upstream truncates log lines at 256 KiB, so this sits just under it:
+    // far above every old per-record cap, still delivered whole.
+    let big = format!(r#"{{"stacktrace":"{}"}}"#, "x".repeat(200_000));
+    shortcut_log_lines(&mut app, vec![big]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert!(app.logs.display_line(0).contains(r#""STACKTRACE":"#));
+}
+
+#[tokio::test]
+async fn log_json_line_argument_over_the_os_limit_falls_back_without_breaking() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec![
+        "sh".into(),
+        "-c".into(),
+        "printf '%s\\n' \"$0\" | tr a-z A-Z".into(),
+        "$LINE".into(),
+    ];
+    let huge = format!(r#"{{"stacktrace":"{}"}}"#, "x".repeat(200_000));
+    shortcut_log_lines(&mut app, vec![huge]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert!(app.logs.display_line(0).starts_with(r#"{"stacktrace":"xx"#));
+    shortcut_log_lines(&mut app, vec![r#"{"stacktrace":"ok"}"#.into()]);
+    assert_eq!(app.logs.display_line(1), r#"{"STACKTRACE":"OK"}"#);
+}
+
+#[tokio::test]
+async fn log_json_shortcut_formats_records_through_the_configured_command() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["tr".into(), "a-z".into(), "A-Z".into()];
+    shortcut_log_lines(
+        &mut app,
+        vec![r#"[app] {"msg":"hello"}"#.into(), "plain text".into()],
+    );
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.json, logs::JsonView::Record);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.json, logs::JsonView::Pretty);
+    assert_eq!(app.logs.display_line(0), r#"[app] {"MSG":"HELLO"}"#);
+    assert_eq!(app.logs.display_line(1), "plain text");
+    assert_eq!(app.logs.view.lines[0], r#"[app] {"msg":"hello"}"#);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.display_line(0), r#"[app] {"msg":"hello"}"#);
+}
+
+#[tokio::test]
+async fn log_json_shortcut_supports_a_line_placeholder_argument() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["printf".into(), "X:%s".into(), "$LINE".into()];
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"hi"}"#.into()]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.display_line(0), r#"[app] X:{"msg":"hi"}"#);
+}
+
+#[tokio::test]
+async fn log_json_shortcut_falls_back_to_raw_when_the_tool_is_missing() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["/nonexistent/sofka-formatter".into()];
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"hi"}"#.into()]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.json, logs::JsonView::Record);
+    assert_eq!(app.logs.display_line(0), r#"[app] {"msg":"hi"}"#);
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"second"}"#.into()]);
+    assert_eq!(app.logs.display_line(1), r#"[app] {"msg":"second"}"#);
+}
+
+#[tokio::test]
+async fn log_json_shortcut_falls_back_to_raw_when_the_tool_fails() {
+    let (mut app, _rx) = test_app();
+    app.mode = Mode::Logs;
+    app.logs.format_command = vec!["false".into()];
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"hi"}"#.into()]);
+    app.handle_key(press(KeyCode::Char('J'))).unwrap();
+    assert_eq!(app.logs.display_line(0), r#"[app] {"msg":"hi"}"#);
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"two"}"#.into()]);
+    assert_eq!(app.logs.display_line(1), r#"[app] {"msg":"two"}"#);
+    app.logs.format_command = vec!["true".into()];
+    shortcut_log_lines(&mut app, vec![r#"[app] {"msg":"three"}"#.into()]);
+    assert_eq!(app.logs.display_line(2), r#"[app] {"msg":"three"}"#);
 }
 
 #[tokio::test]
