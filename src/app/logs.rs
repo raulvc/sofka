@@ -84,15 +84,27 @@ impl LogLineMeta {
 }
 
 pub(super) const JSON_CACHE_LIMIT: usize = 8 * 1024 * 1024;
-const JSON_RECORD_LIMIT: usize = 4096;
+/// Records passed as a `$LINE` argument cannot exceed the kernel's
+/// per-argument limit (Linux rejects one argv string over 128 KiB); a larger
+/// record falls back to raw for itself instead of failing the spawn and
+/// disabling the formatter. Stdin-piped tools take any size, and the shared
+/// cache budget bounds what any formatted output may keep.
+const ARGV_RECORD_LIMIT: usize = 128 * 1024;
 
 impl LogLineMeta {
-    fn format_json(&mut self, line: &str, budget: &mut usize, time: &RecordTime) {
+    fn format_json(
+        &mut self,
+        line: &str,
+        budget: &mut usize,
+        time: &RecordTime,
+        format_command: &[String],
+        format_broken: &mut bool,
+    ) {
         if self.checked_json {
             return;
         }
         self.checked_json = true;
-        if line.len() > JSON_RECORD_LIMIT || line.len() > *budget {
+        if line.len() > *budget {
             return;
         }
         *budget -= line.len();
@@ -112,6 +124,21 @@ impl LogLineMeta {
         if !payload.starts_with(['{', '[']) {
             return;
         }
+        if *format_broken {
+            return;
+        }
+        let external = if format_command.is_empty() {
+            None
+        } else {
+            match format_external(format_command, payload) {
+                ExternalFormat::Formatted(pretty) => Some(pretty),
+                ExternalFormat::Invalid => return,
+                ExternalFormat::Missing => {
+                    *format_broken = true;
+                    return;
+                }
+            }
+        };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
             return;
         };
@@ -139,9 +166,11 @@ impl LogLineMeta {
             Some((cache(row.text, parts)?, (row.parts, body_len)))
         });
         let (record, record_parts) = record.unzip();
-        let pretty = serde_json::to_string_pretty(&value)
-            .ok()
-            .and_then(|text| cache(text, 0));
+        let pretty = external.map(|text| cache(text, 0)).unwrap_or_else(|| {
+            serde_json::to_string_pretty(&value)
+                .ok()
+                .and_then(|text| cache(text, 0))
+        });
         self.record_severity = record_severity;
         self.record = record;
         (self.record_parts, self.record_body_len) = record_parts.unwrap_or_default();
@@ -664,6 +693,72 @@ pub(super) fn pod_log_source(obj: &DynamicObject) -> (LogSource, String) {
     (source, title)
 }
 
+enum ExternalFormat {
+    Formatted(String),
+    Invalid,
+    Missing,
+}
+
+fn format_external(command: &[String], payload: &str) -> ExternalFormat {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let Some((program, args)) = command.split_first() else {
+        return ExternalFormat::Invalid;
+    };
+    let as_argument = args.iter().any(|arg| arg == "$LINE");
+    if as_argument && payload.len() > ARGV_RECORD_LIMIT {
+        return ExternalFormat::Invalid;
+    }
+    let mut child = match Command::new(program)
+        .args(args.iter().map(|arg| {
+            if arg == "$LINE" {
+                payload
+            } else {
+                arg.as_str()
+            }
+        }))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return ExternalFormat::Missing,
+    };
+    // Write from a thread: a payload larger than the pipe capacity must not
+    // block the caller when the tool stops draining stdin.
+    let writer = if !as_argument {
+        let stdin = child.stdin.take();
+        let payload = payload.to_owned();
+        Some(std::thread::spawn(move || {
+            if let Some(mut stdin) = stdin {
+                stdin.write_all(payload.as_bytes()).ok();
+            }
+        }))
+    } else {
+        drop(child.stdin.take());
+        None
+    };
+    let output = child.wait_with_output();
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    match output {
+        Ok(output) if output.status.success() => {
+            let Ok(text) = String::from_utf8(output.stdout) else {
+                return ExternalFormat::Invalid;
+            };
+            let text = text.trim_end();
+            if text.is_empty() {
+                ExternalFormat::Invalid
+            } else {
+                ExternalFormat::Formatted(text.to_owned())
+            }
+        }
+        _ => ExternalFormat::Invalid,
+    }
+}
+
 pub(super) fn display_height(line: &str, width: Option<std::num::NonZeroUsize>) -> usize {
     line.split('\n')
         .map(|part| match width {
@@ -707,6 +802,13 @@ impl LogsView {
 
     pub(super) fn toggle_json(&mut self) {
         self.set_json(self.json.next());
+    }
+
+    /// Start the `J` cycle at the pretty step: a configured external
+    /// formatter means the user wants formatted output without pressing `J`
+    /// first (fork: `[logs] format_command`).
+    pub fn seed_pretty(&mut self) {
+        self.json = JsonView::Pretty;
     }
 
     pub(super) fn set_json(&mut self, view: JsonView) {
@@ -754,7 +856,13 @@ impl LogsView {
         self.line_meta
             .resize_with(self.view.lines.len(), LogLineMeta::default);
         for (line, meta) in self.view.lines.iter().zip(self.line_meta.iter_mut()) {
-            meta.format_json(line, &mut self.json_budget, &self.record_time);
+            meta.format_json(
+                line,
+                &mut self.json_budget,
+                &self.record_time,
+                &self.format_command,
+                &mut self.format_broken,
+            );
         }
     }
 
@@ -830,7 +938,13 @@ impl LogsView {
                 line.replace_range(*start..start + timestamp.len(), "");
             }
             if self.json != JsonView::Raw {
-                meta.format_json(&line, &mut self.json_budget, &self.record_time);
+                meta.format_json(
+                    &line,
+                    &mut self.json_budget,
+                    &self.record_time,
+                    &self.format_command,
+                    &mut self.format_broken,
+                );
             }
             let index = if self
                 .line_meta
@@ -934,7 +1048,13 @@ impl LogsView {
                 if reformat {
                     self.json_budget = (self.json_budget + meta.clear_json()).min(JSON_CACHE_LIMIT);
                     if self.json != JsonView::Raw {
-                        meta.format_json(line, &mut self.json_budget, &self.record_time);
+                        meta.format_json(
+                            line,
+                            &mut self.json_budget,
+                            &self.record_time,
+                            &self.format_command,
+                            &mut self.format_broken,
+                        );
                     }
                 }
             }

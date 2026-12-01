@@ -1404,6 +1404,12 @@ pub struct LogsView {
     raw_bytes: usize,
     byte_cap: usize,
     record_time: logs::RecordTime,
+    /// Configured external formatter (`[logs] format_command`); empty = the
+    /// built-in pretty-printer.
+    pub format_command: Vec<String>,
+    /// Sticky: the formatter binary failed to spawn once, so later records
+    /// skip the attempt instead of re-failing per line.
+    format_broken: bool,
     pub stopped: bool,
     pub fullscreen: bool,
     pub since_anchor: Option<LogLookback>,
@@ -1436,6 +1442,8 @@ impl Default for LogsView {
             raw_bytes: 0,
             byte_cap: logs::MAX_LOG_BUFFER_BYTES,
             record_time: logs::RecordTime::default(),
+            format_command: Vec::new(),
+            format_broken: false,
             stopped: false,
             fullscreen: false,
             since_anchor: None,

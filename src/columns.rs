@@ -694,6 +694,7 @@ pub fn build_spec(
                 condition_field: None,
                 default: None,
                 regex: None,
+                colors: Default::default(),
             }));
         }
     }
@@ -779,6 +780,17 @@ impl ViewSpec {
         self.columns
             .get(idx)
             .is_some_and(|c| matches!(c.sort, ColumnSort::NodePoolUsage(_)))
+    }
+
+    /// Per-value color map of a custom column, if it has one.
+    pub fn color_at(
+        &self,
+        idx: usize,
+    ) -> Option<&std::collections::HashMap<String, crate::theme::CellColor>> {
+        match &self.columns.get(idx)?.source {
+            SpecSource::User(uc) if !uc.colors.is_empty() => Some(&uc.colors),
+            _ => None,
+        }
     }
 
     pub fn metric(&self, header: &str) -> Option<MetricColumn> {
@@ -4255,6 +4267,7 @@ mod tests {
             condition_field: None,
             default: None,
             regex: None,
+            colors: Default::default(),
         }
     }
 

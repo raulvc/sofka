@@ -1801,9 +1801,19 @@ impl App {
         self.bundle_cfg = cfg.bundle;
         self.pvc_cfg = cfg.pvc_explore;
         let logs_fullscreen = cfg.logs.fullscreen;
+        let logs_format_command = cfg.logs.format_command.clone();
         self.apply_logs_config(cfg.logs);
+        // A configured formatter is live immediately; a new command also
+        // clears a broken-formatter flag from a previous command.
+        self.logs.format_command = logs_format_command.clone();
+        self.logs.format_broken = false;
+        // Seed the session toggle once; later `J` presses (and config
+        // reloads) don't fight the user's in-session choice.
         if matches!(mode, ConfigApplyMode::Startup) {
             self.logs.fullscreen = logs_fullscreen;
+            if !logs_format_command.is_empty() {
+                self.logs.seed_pretty();
+            }
         }
         self.fleet_cfg = cfg.fleet;
         self.forwards_cfg = cfg.forwards;

@@ -1133,7 +1133,7 @@ pub(super) fn draw_prompt(frame: &mut Frame, app: &App, area: Rect) {
         }
         Mode::LogFilter => Line::from(vec![
             Span::styled(
-                "log filter (text · /re/ · !invert) /",
+                "log filter (text · ^prefix · /re/ · !invert) /",
                 Style::default()
                     .fg(theme::teal())
                     .add_modifier(Modifier::BOLD),
