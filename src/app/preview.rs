@@ -679,6 +679,7 @@ impl App {
                         parts.join(",")
                     });
                 let watch_ns = target.namespace.clone();
+                let events_zone = self.events_zone.clone();
 
                 self.preview.task = Some(tokio::spawn(async move {
                     if !debounce.is_zero() {
@@ -687,7 +688,9 @@ impl App {
                     let api = crate::k8s::dynamic_api(client, &ar, namespaced, &watch_ns);
                     let params = ListParams::default().fields(&selector);
                     let lines = match api.list(&params).await {
-                        Ok(list) => helpers::event_document(list.items.iter(), is_events_v1),
+                        Ok(list) => {
+                            helpers::event_document(list.items.iter(), is_events_v1, &events_zone)
+                        }
                         Err(err) => vec![EventLine::status(format!("error: {err}"))],
                     };
                     let _ = tx
@@ -726,11 +729,13 @@ impl App {
                     },
                 };
 
+                let events_zone = self.events_zone.clone();
                 self.preview.task = Some(tokio::spawn(async move {
                     if !debounce.is_zero() {
                         tokio::time::sleep(debounce).await;
                     }
-                    let findings = match explain::gather_explain(&source, &kinds).await {
+                    let findings =
+                        match explain::gather_explain(&source, &kinds, &events_zone).await {
                         Ok(mut explained) => {
                             helpers::prepend_warn_finding(
                                 &mut explained.findings,

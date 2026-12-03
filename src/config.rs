@@ -51,6 +51,7 @@ pub struct Config {
     pub bundle: BundleConfig,
     pub pvc_explore: PvcExploreConfig,
     pub logs: LogsConfig,
+    pub events: EventsConfig,
     pub fleet: FleetConfig,
     pub forwards: Vec<Forward>,
     pub mouse: Option<bool>,
@@ -78,6 +79,7 @@ impl Config {
             .chain(pvc_explore_warnings(&self.pvc_explore))
             .chain(logs_warnings(&self.logs))
             .chain(preview_warnings(&self.preview))
+            .chain(events_warnings(&self.events))
             .collect()
     }
 }
@@ -248,6 +250,54 @@ impl Default for LogsConfig {
         }
     }
 }
+
+/// Event-view controls.
+///
+/// ```toml
+/// [events]
+/// time_zone = "local" # local, utc, or an IANA name (America/Sao_Paulo)
+/// ```
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct EventsConfig {
+    /// Zone event timestamps render in: `local` (the system zone), `utc`, or
+    /// an IANA name such as `America/Sao_Paulo`. Validated by
+    /// [`events_warnings`].
+    pub time_zone: String,
+}
+
+impl Default for EventsConfig {
+    fn default() -> Self {
+        Self {
+            time_zone: "local".into(),
+        }
+    }
+}
+
+/// Resolve an event `time_zone` value: `utc`, `local`, or an IANA name.
+/// `None` means the name is not a known zone.
+pub fn resolve_time_zone(name: &str) -> Option<jiff::tz::TimeZone> {
+    match name {
+        "utc" => Some(jiff::tz::TimeZone::UTC),
+        "local" => Some(jiff::tz::TimeZone::system()),
+        other => jiff::tz::TimeZone::get(other).ok(),
+    }
+}
+
+/// Report an unknown `[events] time_zone`, so a typo shows at load instead of
+/// silently rendering UTC.
+pub fn events_warnings(cfg: &EventsConfig) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if resolve_time_zone(&cfg.time_zone).is_none() {
+        warnings.push(format!(
+            "events: time_zone {:?} is not utc, local, or a known zone name; using utc",
+            cfg.time_zone
+        ));
+    }
+    warnings
+}
+
+/// The `[logs] json_view` values, in `J` order.
 
 pub const JSON_VIEWS: &[&str] = &["raw", "record", "pretty"];
 
@@ -2327,6 +2377,33 @@ mod tests {
     fn logging_rotation_floor_survives_a_zero() {
         let cfg: Config = toml::from_str("[logging]\nmax_size_mb = 0\n").unwrap();
         assert_eq!(cfg.logging.max_bytes(), 64 * 1024);
+    }
+
+    #[test]
+    fn parses_events_time_zone() {
+        let cfg: Config = toml::from_str("[events]\ntime_zone = \"America/Sao_Paulo\"\n").unwrap();
+        assert_eq!(cfg.events.time_zone, "America/Sao_Paulo");
+        let cfg: Config = toml::from_str("").unwrap();
+        assert_eq!(cfg.events.time_zone, "local");
+    }
+
+    #[test]
+    fn resolve_time_zone_accepts_utc_local_and_iana_names() {
+        assert!(resolve_time_zone("utc").is_some());
+        assert!(resolve_time_zone("local").is_some());
+        assert!(resolve_time_zone("America/Sao_Paulo").is_some());
+        assert!(resolve_time_zone("Mars/Olympus").is_none());
+    }
+
+    #[test]
+    fn events_warnings_report_unknown_zones() {
+        let cfg: Config = toml::from_str("[events]\ntime_zone = \"Mars/Olympus\"\n").unwrap();
+        let warnings = events_warnings(&cfg.events);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("Mars/Olympus"));
+        assert!(warnings[0].contains("using utc"));
+        let cfg: Config = toml::from_str("[events]\ntime_zone = \"utc\"\n").unwrap();
+        assert!(events_warnings(&cfg.events).is_empty());
     }
 
     #[test]

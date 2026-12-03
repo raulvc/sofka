@@ -145,6 +145,8 @@ pub enum Mode {
     DocFilter,
     Help,
     Namespaces,
+    /// Recently visited namespaces for the context (`H`): pick one to switch.
+    RecentNamespaces,
     Contexts,
     SortPicker,
     CopyPicker,
@@ -195,6 +197,7 @@ impl Mode {
             | Self::Diff
             | Self::Events
             | Self::Namespaces
+            | Self::RecentNamespaces
             | Self::Contexts
             | Self::Containers
             | Self::SetImage
@@ -2114,6 +2117,8 @@ pub struct App {
     pub ns_state: ListState,
     pub namespace_favorites: Vec<String>,
     pub recent_namespaces: HashMap<String, VecDeque<String>>,
+    /// Zone event timestamps render in, resolved from `[events] time_zone`.
+    pub events_zone: jiff::tz::TimeZone,
     pub ns_filter: String,
 
     pub ctx_list: Vec<String>,
@@ -2495,6 +2500,7 @@ impl App {
             ns_state: ListState::default(),
             namespace_favorites: Vec::new(),
             recent_namespaces: HashMap::new(),
+            events_zone: jiff::tz::TimeZone::system(),
             ns_filter: String::new(),
             ctx_list: Vec::new(),
             ctx_state: ListState::default(),
@@ -2959,6 +2965,7 @@ impl App {
                     | Mode::Containers
                     | Mode::Dir
                     | Mode::PortForwardPicker
+                    | Mode::RecentNamespaces
                     | Mode::PluginForm
             )
         };

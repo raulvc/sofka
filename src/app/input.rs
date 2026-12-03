@@ -206,6 +206,7 @@ impl App {
             Mode::DocFilter => self.key_doc_filter(key),
             Mode::Help => self.key_help(key),
             Mode::Namespaces => self.key_namespaces(key),
+            Mode::RecentNamespaces => self.key_recent_namespaces(key),
             Mode::Contexts => self.key_contexts(key),
             Mode::SortPicker => self.key_sort_picker(key),
             Mode::CopyPicker => self.key_copy_picker(key),
@@ -255,6 +256,7 @@ impl App {
             Mode::DocFilter => "doc_filter",
             Mode::Help => "help",
             Mode::Namespaces => "namespaces",
+            Mode::RecentNamespaces => "recent_namespaces",
             Mode::Contexts => "contexts",
             Mode::SortPicker => "sort_picker",
             Mode::CopyPicker => "copy_picker",
@@ -495,6 +497,7 @@ impl App {
             }
             (Some(Action::PortForward), _) => self.request_port_forward(),
             (Some(Action::Namespaces), _) => self.open_namespaces(),
+            (Some(Action::RecentNamespaces), _) => self.open_recent_namespaces(),
             (Some(Action::Contexts), _) => self.open_contexts(),
             (Some(Action::NamespaceSelected), _) => self.select_resource_namespace(),
             (Some(Action::HistoryBack), _) => self.history_back(),

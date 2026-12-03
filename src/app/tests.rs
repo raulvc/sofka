@@ -10587,6 +10587,25 @@ async fn events_palette_opens_resource_and_e_stays_contextual() {
 }
 
 #[test]
+fn event_lines_render_in_the_configured_time_zone() {
+    let event = obj(json!({
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"name": "web.123", "namespace": "default"},
+        "type": "Warning",
+        "reason": "FailedScheduling",
+        "message": "0/3 nodes are available",
+        "count": 4,
+        "lastTimestamp": "2026-07-04T12:34:56Z"
+    }));
+    let zone = jiff::tz::TimeZone::get("America/Sao_Paulo").unwrap();
+    let lines = format_event_lines([&event], false, &zone);
+    assert!(lines[1].contains("2026-07-04 09:34:56"), "{}", lines[1]);
+    let lines = format_event_lines([&event], false, &jiff::tz::TimeZone::UTC);
+    assert!(lines[1].contains("2026-07-04 12:34:56"), "{}", lines[1]);
+}
+
+#[test]
 fn event_lines_show_core_event_fields() {
     let event = obj(json!({
         "apiVersion": "v1",
@@ -10598,7 +10617,7 @@ fn event_lines_show_core_event_fields() {
         "count": 4,
         "lastTimestamp": "2026-07-04T12:34:56Z"
     }));
-    let lines = format_event_lines([&event], false);
+    let lines = format_event_lines([&event], false, &jiff::tz::TimeZone::UTC);
     assert!(lines[0].contains("LAST SEEN"));
     assert!(lines[1].contains("Warning"));
     assert!(lines[1].contains("FailedScheduling"));
@@ -14594,6 +14613,48 @@ async fn namespace_switcher_labels_current_and_context_default() {
         app.handle_key(press(KeyCode::Enter)).unwrap();
         assert_eq!(app.namespace, namespace);
     }
+}
+
+#[tokio::test]
+async fn recent_namespaces_modal_opens_on_h_and_switches_newest_first() {
+    let (mut app, _rx) = test_app();
+    app.set_namespace("alpha".into());
+    app.set_namespace("beta".into());
+    app.set_namespace("gamma".into());
+    assert_eq!(
+        app.recent_namespace_list(),
+        ["gamma".to_string(), "beta".into(), "alpha".into()]
+    );
+
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    assert_eq!(app.mode, Mode::RecentNamespaces);
+    assert_eq!(app.ns_state.selected(), Some(0));
+
+    // Move to the second row and switch back to it through the modal.
+    app.handle_key(press(KeyCode::Down)).unwrap();
+    app.handle_key(press(KeyCode::Enter)).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+    assert_eq!(app.namespace, "beta");
+    assert_eq!(app.recent_namespace_list().first().unwrap(), "beta");
+}
+
+#[tokio::test]
+async fn recent_namespaces_modal_closes_with_escape() {
+    let (mut app, _rx) = test_app();
+    app.set_namespace("ops".into());
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    assert_eq!(app.mode, Mode::RecentNamespaces);
+    app.handle_key(press(KeyCode::Esc)).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+}
+
+#[tokio::test]
+async fn recent_namespaces_modal_hints_when_history_is_empty() {
+    let (mut app, _rx) = test_app();
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+    assert!(app.flash.contains("no recent namespaces"), "{}", app.flash);
+    assert!(app.flash_err);
 }
 
 #[tokio::test]
@@ -26594,7 +26655,7 @@ fn send_pod_events(app: &mut App, events: &[(&str, &str)]) {
     app.handle_msg(Msg::Events {
         generation: app.event_gen,
         title: "web — events".into(),
-        lines: event_document(&events, false),
+        lines: event_document(&events, false, &jiff::tz::TimeZone::UTC),
     });
 }
 
@@ -30046,6 +30107,7 @@ fn explain_selected_with_pure_evidence(app: &mut App) {
         events: &[],
         events_v1: false,
         extra: &extra,
+        time_zone: jiff::tz::TimeZone::UTC,
     });
     app.handle_msg(Msg::Explain {
         epoch: app.context_epoch,
@@ -39563,6 +39625,7 @@ fn key_action_fixture(scope: &str) -> (App, Receiver<Msg>) {
         "doc_filter" => Mode::DocFilter,
         "help" => Mode::Help,
         "namespaces" => Mode::Namespaces,
+        "recent_namespaces" => Mode::RecentNamespaces,
         "contexts" | "context_filter" => Mode::Contexts,
         "sort_picker" => Mode::SortPicker,
         "copy_picker" => Mode::CopyPicker,

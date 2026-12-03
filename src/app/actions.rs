@@ -1803,6 +1803,8 @@ impl App {
         let logs_fullscreen = cfg.logs.fullscreen;
         let logs_format_command = cfg.logs.format_command.clone();
         self.apply_logs_config(cfg.logs);
+        self.events_zone = crate::config::resolve_time_zone(&cfg.events.time_zone)
+            .unwrap_or(jiff::tz::TimeZone::UTC);
         // A configured formatter is live immediately; a new command also
         // clears a broken-formatter flag from a previous command.
         self.logs.format_command = logs_format_command.clone();
