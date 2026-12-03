@@ -93,6 +93,8 @@ pub struct Evidence<'a> {
     pub events: &'a [DynamicObject],
     /// Whether events came from the `events.k8s.io` schema (`note`/`series`).
     pub events_v1: bool,
+    /// Zone event evidence timestamps render in (`[events] time_zone`).
+    pub time_zone: jiff::tz::TimeZone,
 }
 
 /// Produce the ranked explanation for one object.
@@ -949,7 +951,7 @@ fn append_events(ev: &Evidence, out: &mut Vec<Finding>) {
     for e in warnings.into_iter().take(6) {
         let reason = ptr_str(&e.data, "/reason").unwrap_or_default();
         let msg = event_message(e, ev.events_v1);
-        let when = format_event_time(e, ev.events_v1);
+        let when = format_event_time(e, ev.events_v1, &ev.time_zone);
         let text = format!("{when}  {reason}: {msg}");
         out.push(Finding::new(1, Level::Evidence, text));
     }
@@ -1261,9 +1263,17 @@ fn event_timestamp(e: &DynamicObject, events_v1: bool) -> Option<Timestamp> {
         .or_else(|| e.metadata.creation_timestamp.as_ref().map(|ts| ts.0))
 }
 
-fn format_event_time(e: &DynamicObject, events_v1: bool) -> String {
+fn format_event_time(e: &DynamicObject, events_v1: bool, zone: &jiff::tz::TimeZone) -> String {
     if let Some(ts) = event_timestamp(e, events_v1) {
-        return ts.strftime("%H:%M:%S").to_string();
+        // k8s-openapi re-exports jiff 0.2, whose Timestamp cannot take the
+        // workspace jiff 1.0 zone directly; convert through epoch seconds.
+        return jiff::Timestamp::from_second(ts.as_second())
+            .map(|t| {
+                t.to_zoned_datetime(zone.clone())
+                    .strftime("%H:%M:%S")
+                    .to_string()
+            })
+            .unwrap_or_default();
     }
     event_time_raw(e, events_v1)
         .map(str::trim)
@@ -1313,6 +1323,7 @@ mod tests {
             storage_classes: None,
             events,
             events_v1: false,
+            time_zone: jiff::tz::TimeZone::UTC,
         }
     }
 

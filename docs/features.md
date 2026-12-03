@@ -287,6 +287,10 @@ include those conditions. Row filters can search the route paths.
   Without an argument, `:ns` opens the Namespaces list.
   Enter on a namespace opens its Pods list. Esc returns to the Namespaces list
   and restores its filter and selected row.
+- **Recent namespaces** - `H` opens a floating modal with the namespaces you
+  switched to in the current context, newest first. Enter switches to the
+  selected one through the ordinary switch path; esc or `q` closes the modal.
+  History builds per context for the session and stays bounded.
 - **Live watch** of any kind through `kube::runtime::watcher`, streamed into an
   in-memory store. Watch requests use uncompressed responses to avoid gzip
   stream errors. List requests retain gzip compression. TCP keepalive fails
@@ -311,7 +315,10 @@ include those conditions. Row filters can search the route paths.
   the Node is cordoned and keeps its readiness color.
 - **Event timing** - LAST-SEEN shows the most recent reported occurrence for
   core and events.k8s.io Events. It advances with time and sorts by occurrence
-  timestamp. AGE continues to show object creation age.
+  timestamp. AGE continues to show object creation age. `[events] time_zone`
+  renders the timestamps in `local` (default), `utc`, or an IANA zone such as
+  `America/Sao_Paulo`; explain evidence follows the same zone, while incident
+  bundles stay UTC.
 - **Event sizes** - the events MESSAGE column shows byte counts such as
   `80474558 bytes` in binary units scaled to the value, like `76.7 MiB`. Counts
   under 1 KiB stay as they are. Describe and YAML keep the original message.

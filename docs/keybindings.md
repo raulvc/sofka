@@ -728,6 +728,20 @@ for those operations.
 | `switch_pane` | `tab`, `backtab` |
 | `up`          | `k`, `up`        |
 
+### `[keys.recent_namespaces]`
+
+| Action           | Default bindings |
+| ---------------- | ---------------- |
+| `accept`         | `enter`          |
+| `back`           | `esc`            |
+| `close`          | `q`              |
+| `down`           | `j`, `down`      |
+| `half_page_down` | unbound          |
+| `half_page_up`   | unbound          |
+| `page_down`      | `pagedown`       |
+| `page_up`        | `pageup`         |
+| `up`             | `k`, `up`        |
+
 ### `[keys.rbac]`
 
 | Action           | Default bindings     |
@@ -868,6 +882,7 @@ for those operations.
 | `provider_logs`        | `L`                  |
 | `range_down`           | `shift-down`         |
 | `range_up`             | `shift-up`           |
+| `recent_namespaces`    | `H`                  |
 | `refresh`              | `ctrl-r`             |
 | `restart_or_refresh`   | `r`                  |
 | `right`                | `right`              |

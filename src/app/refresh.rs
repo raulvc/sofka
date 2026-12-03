@@ -46,10 +46,11 @@ impl RefreshSource {
         .await
     }
 
-    async fn refresh(&self) -> Result<RefreshContent, String> {
+    async fn refresh(&self, time_zone: &jiff::tz::TimeZone) -> Result<RefreshContent, String> {
         if let RefreshView::Explain { pods, events } = &self.view {
             let explained =
-                explain::gather_explain(self, pods.as_deref(), events.as_deref()).await?;
+                explain::gather_explain(self, pods.as_deref(), events.as_deref(), time_zone)
+                    .await?;
             if let Some(warning) = explained.warning {
                 return Err(warning);
             }
@@ -248,8 +249,9 @@ impl App {
         };
         let generation = self.refresh_generation;
         let tx = self.tx.clone();
+        let events_zone = self.events_zone.clone();
         self.document_reload_task = Some(tokio::spawn(async move {
-            let result = source.refresh().await;
+            let result = source.refresh(&events_zone).await;
             let _ = tx.send(Msg::ResourceRefresh { generation, result }).await;
         }));
     }
@@ -300,9 +302,10 @@ impl App {
         }
         let generation = self.refresh_generation;
         let tx = self.tx.clone();
+        let events_zone = self.events_zone.clone();
         self.refresh_task = Some(tokio::spawn(async move {
             loop {
-                let result = source.refresh().await;
+                let result = source.refresh(&events_zone).await;
                 let failed = result.is_err();
                 if let Ok(
                     RefreshContent::Document { source: fresh, .. }
@@ -348,8 +351,9 @@ impl App {
         } else if show {
             let generation = self.refresh_generation;
             let tx = self.tx.clone();
+            let events_zone = self.events_zone.clone();
             self.managed_fields_task = Some(tokio::spawn(async move {
-                let result = source.refresh().await;
+                let result = source.refresh(&events_zone).await;
                 let _ = tx.send(Msg::ResourceRefresh { generation, result }).await;
             }));
         }

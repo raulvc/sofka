@@ -31,8 +31,8 @@ use self::logs::draw_logs;
 use self::popups::{
     draw_confirm, draw_containers, draw_contexts, draw_copy_picker, draw_drain, draw_flux_menu,
     draw_namespaces, draw_palette, draw_plugin_activity, draw_plugin_form,
-    draw_port_forward_picker, draw_prompt_popup, draw_set_image, draw_skins, draw_snapshots,
-    draw_sort_picker, draw_text_popup, draw_transfer_menu,
+    draw_port_forward_picker, draw_prompt_popup, draw_recent_namespaces, draw_set_image,
+    draw_skins, draw_snapshots, draw_sort_picker, draw_text_popup, draw_transfer_menu,
 };
 use self::table::draw_table;
 use crate::app::{App, Mode};
@@ -395,6 +395,7 @@ fn draw_base(frame: &mut Frame, app: &mut App) {
             draw_drain(frame, app, chunks[1])
         }
         Mode::Namespaces => draw_namespaces(frame, app, chunks[1]),
+        Mode::RecentNamespaces => draw_recent_namespaces(frame, app, chunks[1]),
         Mode::Contexts => draw_contexts(frame, app, chunks[1]),
         Mode::SortPicker => draw_sort_picker(frame, app, chunks[1]),
         Mode::CopyPicker => draw_copy_picker(frame, app, chunks[1]),

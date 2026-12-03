@@ -552,6 +552,7 @@ Each of these is documented where the feature itself is:
 | `[providers.metrics]` | Prometheus/VictoriaMetrics for `:rightsize` | [Providers](providers.md#right-sizing-metrics-provider)    |
 | `[providers.logs]`    | VictoriaLogs or log UI link for `L`         | [Providers](providers.md#log-provider-victorialogs)        |
 | `[fleet]`             | contexts in the cross-cluster dashboard     | [Providers](providers.md#fleet-dashboard)                  |
+| `[events]`            | time zone for event LAST-SEEN timestamps    | [Core navigation](features.md#core-navigation)             |
 
 ## Action journal files
 

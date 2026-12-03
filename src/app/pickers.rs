@@ -168,6 +168,56 @@ impl App {
             .is_some_and(|dq| dq.iter().any(|r| r == n))
     }
 
+    /// The current context's recently visited namespaces, newest first.
+    pub fn recent_namespace_list(&self) -> Vec<String> {
+        self.recent_namespaces
+            .get(&self.cluster.context)
+            .map(|dq| dq.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Open the recent-namespaces modal (`H`). Empty history stays a hint:
+    /// recents only build up as namespaces get switched.
+    pub(super) fn open_recent_namespaces(&mut self) {
+        if self.recent_namespace_list().is_empty() {
+            self.flash_warn("no recent namespaces yet");
+            return;
+        }
+        self.mode = Mode::RecentNamespaces;
+        self.ns_state.select(Some(0));
+    }
+
+    /// Keys in the recent-namespaces modal: navigate and pick. Enter hands
+    /// the choice to the ordinary switch path, so it records the pick again
+    /// (moving it to the front) and restarts watches like every switch does.
+    pub(super) fn key_recent_namespaces(&mut self, key: KeyInput) {
+        let len = self.recent_namespace_list().len();
+        match (key.action, key.code) {
+            (Some(Action::Back), _) | (Some(Action::Close), _) => self.mode = Mode::Table,
+            (Some(Action::Down), _) => list_step(&mut self.ns_state, len, true),
+            (Some(Action::Up), _) => list_step(&mut self.ns_state, len, false),
+            (Some(a @ (Action::PageDown | Action::HalfPageDown)), _) => list_page(
+                &mut self.ns_state,
+                len,
+                a.page_size(self.picker_page_items),
+                true,
+            ),
+            (Some(a @ (Action::PageUp | Action::HalfPageUp)), _) => list_page(
+                &mut self.ns_state,
+                len,
+                a.page_size(self.picker_page_items),
+                false,
+            ),
+            (Some(Action::Accept), _) => {
+                let list = self.recent_namespace_list();
+                if let Some(ns) = self.ns_state.selected().and_then(|i| list.get(i).cloned()) {
+                    self.set_namespace(ns);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Record a real namespace selection into the current context's recents
     /// (newest first, deduped, bounded). `<all>`/empty are not recorded.
     pub(super) fn note_recent_namespace(&mut self, ns: &str) {

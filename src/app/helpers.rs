@@ -1232,21 +1232,26 @@ pub(super) async fn send_event_snapshot(
     title: &str,
     items: &HashMap<String, DynamicObject>,
     events_v1: bool,
+    zone: &jiff::tz::TimeZone,
 ) -> bool {
     tx.send(Msg::Events {
         generation,
         title: title.to_string(),
-        lines: event_document(items.values(), events_v1),
+        lines: event_document(items.values(), events_v1, zone),
     })
     .await
     .is_ok()
 }
 
-pub(super) fn format_event_lines<'a, I>(events: I, events_v1: bool) -> Vec<String>
+pub(super) fn format_event_lines<'a, I>(
+    events: I,
+    events_v1: bool,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<String>
 where
     I: IntoIterator<Item = &'a DynamicObject>,
 {
-    event_document(events, events_v1)
+    event_document(events, events_v1, zone)
         .into_iter()
         .map(|line| line.text)
         .collect()
@@ -1254,7 +1259,11 @@ where
 
 /// The events document, newest first, with each row marked by whether its
 /// Event is `Normal`.
-pub(super) fn event_document<'a, I>(events: I, events_v1: bool) -> Vec<EventLine>
+pub(super) fn event_document<'a, I>(
+    events: I,
+    events_v1: bool,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<EventLine>
 where
     I: IntoIterator<Item = &'a DynamicObject>,
 {
@@ -1263,7 +1272,7 @@ where
         .map(|event| {
             let seen = event_time(event, events_v1);
             let line = EventLine {
-                text: event_line(event, events_v1, &seen),
+                text: event_line(event, events_v1, &seen, zone),
                 normal: svalue(&event.data, &["type"]).as_deref() == Some("Normal"),
             };
             (seen, line)
@@ -1286,7 +1295,12 @@ where
     lines
 }
 
-pub(super) fn event_line(event: &DynamicObject, events_v1: bool, seen: &str) -> String {
+pub(super) fn event_line(
+    event: &DynamicObject,
+    events_v1: bool,
+    seen: &str,
+    zone: &jiff::tz::TimeZone,
+) -> String {
     let typ = svalue(&event.data, &["type"]).unwrap_or_default();
     let reason = svalue(&event.data, &["reason"]).unwrap_or_default();
     let count = event_count(event, events_v1);
@@ -1301,7 +1315,7 @@ pub(super) fn event_line(event: &DynamicObject, events_v1: bool, seen: &str) -> 
     };
     format!(
         "{:<20} {:<8} {:<24} {:>5} {}",
-        compact_event_time(seen),
+        compact_event_time(seen, zone),
         typ,
         reason,
         count,
@@ -1342,14 +1356,16 @@ pub(super) fn event_time(event: &DynamicObject, events_v1: bool) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn compact_event_time(raw: &str) -> String {
-    let trimmed = raw.trim_end_matches('Z');
-    if let Some((date, time)) = trimmed.split_once('T') {
-        let time = time.split('.').next().unwrap_or(time);
-        format!("{date} {time}")
-    } else {
-        raw.to_string()
-    }
+/// `2026-10-06 07:00:05` in the configured zone. Unparsable input (a
+/// non-RFC 3339 fallback value) shows as written.
+pub(super) fn compact_event_time(raw: &str, zone: &jiff::tz::TimeZone) -> String {
+    raw.parse::<jiff::Timestamp>()
+        .ok()
+        .map(|ts| {
+            let zoned = ts.to_zoned_datetime(zone.clone());
+            zoned.strftime("%Y-%m-%d %H:%M:%S").to_string()
+        })
+        .unwrap_or_else(|| raw.to_string())
 }
 
 pub(super) fn svalue(v: &Value, path: &[&str]) -> Option<String> {

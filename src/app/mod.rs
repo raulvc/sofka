@@ -215,6 +215,8 @@ pub enum Mode {
     DocFilter,
     Help,
     Namespaces,
+    /// Recently visited namespaces for the context (`H`): pick one to switch.
+    RecentNamespaces,
     Contexts,
     /// Fuzzy sort-column picker (`S`).
     SortPicker,
@@ -288,6 +290,7 @@ impl Mode {
             | Self::Diff
             | Self::Events
             | Self::Namespaces
+            | Self::RecentNamespaces
             | Self::Contexts
             | Self::Containers
             | Self::SetImage
@@ -2473,6 +2476,8 @@ pub struct App {
     pub namespace_favorites: Vec<String>,
     /// Session-local recently-selected namespaces, newest first, per context.
     pub recent_namespaces: HashMap<String, VecDeque<String>>,
+    /// Zone event timestamps render in, resolved from `[events] time_zone`.
+    pub events_zone: jiff::tz::TimeZone,
     /// Type-to-filter buffer for the namespace switcher; also accepted verbatim
     /// (freeform) so you can switch to a namespace that isn't listed (e.g. when
     /// cluster-wide namespace listing is restricted).
@@ -3109,6 +3114,7 @@ impl App {
             ns_state: ListState::default(),
             namespace_favorites: Vec::new(),
             recent_namespaces: HashMap::new(),
+            events_zone: jiff::tz::TimeZone::system(),
             ns_filter: String::new(),
             ctx_list: Vec::new(),
             ctx_state: ListState::default(),
@@ -3605,6 +3611,7 @@ impl App {
                     | Mode::Containers
                     | Mode::Dir
                     | Mode::PortForwardPicker
+                    | Mode::RecentNamespaces
                     | Mode::PluginForm
             )
         };

@@ -105,6 +105,7 @@ actions! {
     Namespaces => ("namespaces", "namespaces"),
     NsResources => ("ns_resources", "kinds with objects in the namespace"),
     NamespaceSelected => ("namespace_selected", "selected resource namespace"),
+    RecentNamespaces => ("recent_namespaces", "recently visited namespaces"),
     NextMatch => ("next_match", "next match"),
     NextSection => ("next_section", "jump to the next section"),
     NextView => ("next_view", "next view"),
@@ -324,6 +325,13 @@ const VIEW_SCOPES: &[&str] = &[
 ];
 
 const DEFAULTS: &[(&str, Action, &[&str])] = &[
+    ("recent_namespaces", Action::Accept, &["enter"]),
+    ("recent_namespaces", Action::Back, &["esc"]),
+    ("recent_namespaces", Action::Close, &["q"]),
+    ("recent_namespaces", Action::Down, &["j", "down"]),
+    ("recent_namespaces", Action::PageDown, &["pagedown"]),
+    ("recent_namespaces", Action::PageUp, &["pageup"]),
+    ("recent_namespaces", Action::Up, &["k", "up"]),
     ("rbac", Action::Accept, &["enter"]),
     ("rbac", Action::Back, &["esc"]),
     ("rbac", Action::Close, &["q"]),
@@ -684,6 +692,7 @@ const DEFAULTS: &[(&str, Action, &[&str])] = &[
     ("table", Action::RangeDown, &["shift-down"]),
     ("table", Action::RangeUp, &["shift-up"]),
     ("table", Action::Namespaces, &["n"]),
+    ("table", Action::RecentNamespaces, &["H"]),
     ("table", Action::NamespaceSelected, &["W"]),
     ("table", Action::NextView, &["tab"]),
     ("table", Action::NsResources, &["R"]),
