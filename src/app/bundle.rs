@@ -76,7 +76,8 @@ impl App {
 
             let mut warn = None;
             let gathered = gather_evidence(&client, &plural, &obj, &explain_kinds, &mut warn).await;
-            let evidence = gathered.evidence(&kind_name, &plural, &obj);
+            // Bundle findings stay UTC, matching the bundle's event lines.
+            let evidence = gathered.evidence(&kind_name, &plural, &obj, &jiff::tz::TimeZone::UTC);
             let mut findings = crate::explain::explain(&evidence);
             prepend_warn_finding(&mut findings, warn);
 
@@ -163,7 +164,13 @@ impl App {
             let (explanation_lines, masked_explanation) =
                 redact_lines(render_findings(&findings), anonymize);
             let (event_lines, masked_events) = redact_lines(
-                format_event_lines(&gathered.events, gathered.events_v1),
+                // Bundles travel to other readers, so they stay UTC
+                // regardless of the [events] time_zone preference.
+                format_event_lines(
+                    &gathered.events,
+                    gathered.events_v1,
+                    &jiff::tz::TimeZone::UTC,
+                ),
                 anonymize,
             );
             let (timeline_lines, masked_timeline) = redact_lines(timeline, anonymize);

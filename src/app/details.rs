@@ -838,6 +838,7 @@ impl App {
         let namespaced = kind.namespaced;
         let watch_ns = ns;
         let is_events_v1 = ar.group == "events.k8s.io";
+        let events_zone = self.events_zone.clone();
         let handle = tokio::spawn(async move {
             let api = crate::k8s::dynamic_api(client, &ar, namespaced, &watch_ns);
             let cfg = watcher::Config::default().any_semantic().fields(&selector);
@@ -879,7 +880,8 @@ impl App {
                     }
                 }
 
-                if !send_event_snapshot(&tx, genr, &title, &items, is_events_v1).await {
+                if !send_event_snapshot(&tx, genr, &title, &items, is_events_v1, &events_zone).await
+                {
                     break;
                 }
             }

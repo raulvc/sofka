@@ -167,11 +167,12 @@ impl App {
         self.explain_claim = Some(claim);
         self.explain_request = self.explain_request.wrapping_add(1);
         let request = self.explain_request;
+        let events_zone = self.events_zone.clone();
         self.explain_task = Some(tokio::spawn(async move {
             let refresh::RefreshView::Explain { kinds } = &source.view else {
                 return;
             };
-            let (gathered, pods) = match gather_explain(&source, kinds).await {
+            let (gathered, pods) = match gather_explain(&source, kinds, &events_zone).await {
                 Ok(mut explained) => {
                     prepend_warn_finding(&mut explained.findings, explained.warning);
                     (Ok((explained.source, explained.findings)), explained.pods)
@@ -576,6 +577,7 @@ impl Gathered {
         kind: &'a str,
         plural: &'a str,
         obj: &'a DynamicObject,
+        time_zone: &jiff::tz::TimeZone,
     ) -> crate::explain::Evidence<'a> {
         crate::explain::Evidence {
             kind,
@@ -587,6 +589,7 @@ impl Gathered {
             events: &self.events,
             events_v1: self.events_v1,
             extra: &self.extra,
+            time_zone: time_zone.clone(),
         }
     }
 }
@@ -1106,12 +1109,18 @@ pub(super) struct Explained {
 pub(super) async fn gather_explain(
     source: &refresh::RefreshSource,
     kinds: &ExplainKinds,
+    time_zone: &jiff::tz::TimeZone,
 ) -> Result<Explained, String> {
     let obj = source.read().await?;
     let plural = source.kind.ar.plural.as_str();
     let mut warning = None;
     let gathered = gather_evidence(&source.client, plural, &obj, kinds, &mut warning).await;
-    let findings = crate::explain::explain(&gathered.evidence(&source.kind.ar.kind, plural, &obj));
+    let findings = crate::explain::explain(&gathered.evidence(
+        &source.kind.ar.kind,
+        plural,
+        &obj,
+        time_zone,
+    ));
     Ok(Explained {
         source: obj,
         findings,

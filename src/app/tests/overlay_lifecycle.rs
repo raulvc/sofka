@@ -88,6 +88,7 @@ fn mode_is_overlay_exhaustive_classification() {
         Mode::PvcExplore,
         Mode::Dir,
         Mode::PortForwardPicker,
+        Mode::RecentNamespaces,
         Mode::PluginForm,
     ];
 
@@ -111,6 +112,7 @@ fn mode_is_overlay_exhaustive_classification() {
             | Mode::Diff
             | Mode::Events
             | Mode::Namespaces
+            | Mode::RecentNamespaces
             | Mode::Contexts
             | Mode::Containers
             | Mode::SetImage
@@ -142,7 +144,7 @@ fn mode_is_overlay_exhaustive_classification() {
         }
     }
     assert_eq!(overlay_count, 10);
-    assert_eq!(host_count, 28);
+    assert_eq!(host_count, 29);
 }
 
 #[tokio::test]
