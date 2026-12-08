@@ -2116,9 +2116,11 @@ pub struct App {
     pub ns_list: Vec<String>,
     pub ns_state: ListState,
     pub namespace_favorites: Vec<String>,
-    pub recent_namespaces: HashMap<String, VecDeque<String>>,
     // Zone event timestamps render in, resolved from `[events] time_zone`.
     pub events_zone: jiff::tz::TimeZone,
+    // Last recorded namespace-visit time in ms; bumped so rapid switches
+    // keep a strictly increasing order in the frecency list.
+    last_visit_ms: i64,
     pub ns_filter: String,
 
     pub ctx_list: Vec<String>,
@@ -2499,8 +2501,8 @@ impl App {
             ns_list: Vec::new(),
             ns_state: ListState::default(),
             namespace_favorites: Vec::new(),
-            recent_namespaces: HashMap::new(),
             events_zone: jiff::tz::TimeZone::system(),
+            last_visit_ms: 0,
             ns_filter: String::new(),
             ctx_list: Vec::new(),
             ctx_state: ListState::default(),

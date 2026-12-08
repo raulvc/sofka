@@ -15359,8 +15359,8 @@ async fn context_renamed_updates_lists_and_current_context() {
         "live connection follows the rename"
     );
     assert_eq!(
-        app.recent_namespaces.get("staging").map(|dq| dq.len()),
-        Some(1),
+        app.namespace_memory.get_recents("staging", 0).len(),
+        1,
         "per-context recents follow the rename"
     );
     assert_eq!(
@@ -18164,30 +18164,19 @@ async fn recent_namespaces_dedupe_and_bound() {
     for n in ["a", "b", "c", "a"] {
         app.note_recent_namespace(n);
     }
-    let recents: Vec<String> = app
-        .recent_namespaces
-        .get(&app.cluster.context)
-        .unwrap()
-        .iter()
-        .cloned()
-        .collect();
-    assert_eq!(recents, vec!["a", "c", "b"]);
+    // Two visits leave `a` on top; the single-visit ties break by their
+    // latest visit, so `c` then `b` follow.
+    assert_eq!(app.recent_namespace_list(), vec!["a", "c", "b"]);
 
     for i in 0..12 {
         app.note_recent_namespace(&format!("ns{i}"));
     }
-    let dq = app.recent_namespaces.get(&app.cluster.context).unwrap();
-    assert_eq!(dq.len(), 8);
-    assert_eq!(dq.front().unwrap(), "ns11");
+    assert_eq!(app.recent_namespace_list().len(), 8);
+    // `a` keeps its two-visit lead over the single-visit newcomers.
+    assert_eq!(app.recent_namespace_list()[0], "a");
     app.note_recent_namespace("<all>");
     app.note_recent_namespace("");
-    assert_eq!(
-        app.recent_namespaces
-            .get(&app.cluster.context)
-            .unwrap()
-            .len(),
-        8
-    );
+    assert_eq!(app.recent_namespace_list().len(), 8);
 }
 
 #[tokio::test]

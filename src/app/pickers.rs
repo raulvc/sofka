@@ -144,10 +144,9 @@ impl App {
     }
 
     fn recent_namespace_values(&self) -> Vec<String> {
-        if let Some(dq) = self.recent_namespaces.get(&self.cluster.context) {
-            return dq.iter().cloned().collect();
-        }
-        self.namespace_memory.get_recents(&self.cluster.context)
+        let now = jiff::Timestamp::now().as_millisecond();
+        self.namespace_memory
+            .get_recents(&self.cluster.context, now)
     }
 
     // Open the recent-namespaces modal (`H`). Empty history stays a hint:
@@ -197,18 +196,13 @@ impl App {
         if ns.is_empty() {
             return;
         }
-        let dq = self
-            .recent_namespaces
-            .entry(self.cluster.context.clone())
-            .or_default();
-        dq.retain(|r| *r != ns);
-        dq.push_front(ns.clone());
-        while dq.len() > crate::nsmem::MAX_RECENT_NAMESPACES {
-            dq.pop_back();
-        }
+        let now = jiff::Timestamp::now()
+            .as_millisecond()
+            .max(self.last_visit_ms + 1);
+        self.last_visit_ms = now;
         if self
             .namespace_memory
-            .note_recent(&self.cluster.context, &ns)
+            .note_recent(&self.cluster.context, &ns, now)
         {
             self.save_namespace_state();
         }
@@ -225,7 +219,7 @@ impl App {
     }
 
     // Write pending namespace-state edits (last pick and recents) to disk.
-    fn save_namespace_state(&mut self) {
+    pub(super) fn save_namespace_state(&mut self) {
         if let Some(path) = self.namespace_memory_path.clone() {
             let result = match &self.state_writer {
                 Some(writer) => writer.save_namespace(self.namespace_memory.snapshot(), path),

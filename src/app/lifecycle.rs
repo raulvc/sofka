@@ -2240,9 +2240,8 @@ impl App {
                     if self.cluster.context == old {
                         self.cluster.context = new.clone();
                         self.cluster.rename_cli_context(&old, &new);
-                        if let Some(recents) = self.recent_namespaces.remove(&old) {
-                            self.recent_namespaces.insert(new.clone(), recents);
-                        }
+                        self.namespace_memory.rename_context(&old, &new);
+                        self.save_namespace_state();
                     }
                     self.set_claimed_status(claim, format!("renamed context {old} → {new}"), false);
                 }

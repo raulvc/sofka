@@ -288,10 +288,12 @@ include those conditions. Row filters can search the route paths.
   Enter on a namespace opens its Pods list. Esc returns to the Namespaces list
   and restores its filter and selected row.
 - **Recent namespaces** - `H` opens a floating modal with the namespaces you
-  switched to in the current context, newest first. Enter switches to the
-  selected one through the ordinary switch path; esc or `q` closes the modal.
-  History builds per context and persists in the namespace state file
-  (`namespaces.toml`), bounded to the most recent eight.
+  switched to in the current context, ordered by frecency: every switch
+  scores a visit by its age (the last 4 hours weigh most, then a day, four
+  days, ten), and the daily driver rises above a one-off no matter which
+  you used last. Enter switches to the selected one through the ordinary
+  switch path; esc or `q` closes the modal. Visits persist in the namespace
+  state file (`namespaces.toml`), bounded to the eight strongest names.
 - **Live watch** of any kind through `kube::runtime::watcher`, streamed into an
   in-memory store. Watch requests use uncompressed responses to avoid gzip
   stream errors. List requests retain gzip compression. TCP keepalive fails
