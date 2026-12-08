@@ -736,20 +736,20 @@ impl App {
                     }
                     let findings =
                         match explain::gather_explain(&source, &kinds, &events_zone).await {
-                        Ok(mut explained) => {
-                            helpers::prepend_warn_finding(
-                                &mut explained.findings,
-                                explained.warning,
-                            );
-                            explained.findings
-                        }
-                        Err(error) => vec![crate::explain::Finding {
-                            indent: 0,
-                            level: crate::explain::Level::Critical,
-                            text: format!("explain failed: {error}"),
-                            target: None,
-                        }],
-                    };
+                            Ok(mut explained) => {
+                                helpers::prepend_warn_finding(
+                                    &mut explained.findings,
+                                    explained.warning,
+                                );
+                                explained.findings
+                            }
+                            Err(error) => vec![crate::explain::Finding {
+                                indent: 0,
+                                level: crate::explain::Level::Critical,
+                                text: format!("explain failed: {error}"),
+                                target: None,
+                            }],
+                        };
                     let _ = tx
                         .send(Msg::PreviewReady {
                             epoch,

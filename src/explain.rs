@@ -109,7 +109,7 @@ pub struct Evidence<'a> {
     pub events: &'a [DynamicObject],
     pub events_v1: bool,
     pub extra: &'a ExtraEvidence,
-    /// Zone event evidence timestamps render in (`[events] time_zone`).
+    // Zone event evidence timestamps render in (`[events] time_zone`).
     pub time_zone: jiff::tz::TimeZone,
 }
 

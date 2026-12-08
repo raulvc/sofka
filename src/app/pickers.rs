@@ -1,7 +1,7 @@
 use super::*;
 
-const MAX_RECENT_NAMESPACES: usize = 8;
-
+// The sort picker's pinned first entry: clears the sort back to the default
+// (namespace, name) ordering.
 pub const DEFAULT_SORT_LABEL: &str = "default (ns/name)";
 
 impl App {
@@ -62,10 +62,7 @@ impl App {
             && m.ns_list == self.ns_list
             && m.known_namespaces.each_ref().map(String::as_str) == known_namespaces
             && m.favorites == self.namespace_favorites
-            && m.recents
-                .iter()
-                .map(String::as_str)
-                .eq(self.recent_namespaces_for_context())
+            && m.recents == self.recent_namespace_values()
         {
             return Rc::clone(&m.value);
         }
@@ -95,9 +92,10 @@ impl App {
                 out.push(f.clone());
             }
         }
-        for r in self.recent_namespaces_for_context() {
-            if available.contains(r) && seen.insert(r.to_string()) {
-                out.push(r.to_string());
+        // Then persisted recents that still exist and aren't already favourites.
+        for r in self.recent_namespace_values() {
+            if available.contains(r.as_str()) && seen.insert(r.clone()) {
+                out.push(r);
             }
         }
         for n in candidates.iter().filter(|n| n.as_str() != "<all>") {
@@ -120,42 +118,40 @@ impl App {
             ns_list: self.ns_list.clone(),
             known_namespaces: known_namespaces.map(str::to_string),
             favorites: self.namespace_favorites.clone(),
-            recents: self
-                .recent_namespaces_for_context()
-                .map(str::to_string)
-                .collect(),
+            recents: self.recent_namespace_values(),
             value: Rc::clone(&value),
         });
         value
     }
 
-    fn recent_namespaces_for_context(&self) -> impl Iterator<Item = &str> + Clone {
-        self.recent_namespaces
-            .get(&self.cluster.context)
-            .into_iter()
-            .flat_map(|dq| dq.iter().map(String::as_str))
-    }
-
+    // Whether `n` is a configured favourite namespace.
     pub fn is_favorite_namespace(&self, n: &str) -> bool {
         self.namespace_favorites.iter().any(|f| f == n)
     }
 
+    // Whether `n` is a recent namespace for the current context. The
+    // session deque leads; a context not visited this session falls back to
+    // the persisted recents.
     pub fn is_recent_namespace(&self, n: &str) -> bool {
-        self.recent_namespaces
-            .get(&self.cluster.context)
-            .is_some_and(|dq| dq.iter().any(|r| r == n))
+        self.recent_namespace_values().iter().any(|r| r == n)
     }
 
-    /// The current context's recently visited namespaces, newest first.
+    // The current context's recently visited namespaces, newest first. The
+    // session deque leads; a context not visited this session falls back to
+    // the persisted recents in the namespace state file.
     pub fn recent_namespace_list(&self) -> Vec<String> {
-        self.recent_namespaces
-            .get(&self.cluster.context)
-            .map(|dq| dq.iter().cloned().collect())
-            .unwrap_or_default()
+        self.recent_namespace_values()
     }
 
-    /// Open the recent-namespaces modal (`H`). Empty history stays a hint:
-    /// recents only build up as namespaces get switched.
+    fn recent_namespace_values(&self) -> Vec<String> {
+        if let Some(dq) = self.recent_namespaces.get(&self.cluster.context) {
+            return dq.iter().cloned().collect();
+        }
+        self.namespace_memory.get_recents(&self.cluster.context)
+    }
+
+    // Open the recent-namespaces modal (`H`). Empty history stays a hint:
+    // recents only build up as namespaces get switched.
     pub(super) fn open_recent_namespaces(&mut self) {
         if self.recent_namespace_list().is_empty() {
             self.flash_warn("no recent namespaces yet");
@@ -165,9 +161,9 @@ impl App {
         self.ns_state.select(Some(0));
     }
 
-    /// Keys in the recent-namespaces modal: navigate and pick. Enter hands
-    /// the choice to the ordinary switch path, so it records the pick again
-    /// (moving it to the front) and restarts watches like every switch does.
+    // Keys in the recent-namespaces modal: navigate and pick. Enter hands
+    // the choice to the ordinary switch path, so it records the pick again
+    // (moving it to the front) and restarts watches like every switch does.
     pub(super) fn key_recent_namespaces(&mut self, key: KeyInput) {
         let len = self.recent_namespace_list().len();
         match (key.action, key.code) {
@@ -206,9 +202,15 @@ impl App {
             .entry(self.cluster.context.clone())
             .or_default();
         dq.retain(|r| *r != ns);
-        dq.push_front(ns);
-        while dq.len() > MAX_RECENT_NAMESPACES {
+        dq.push_front(ns.clone());
+        while dq.len() > crate::nsmem::MAX_RECENT_NAMESPACES {
             dq.pop_back();
+        }
+        if self
+            .namespace_memory
+            .note_recent(&self.cluster.context, &ns)
+        {
+            self.save_namespace_state();
         }
     }
 
@@ -219,6 +221,11 @@ impl App {
         {
             return;
         }
+        self.save_namespace_state();
+    }
+
+    // Write pending namespace-state edits (last pick and recents) to disk.
+    fn save_namespace_state(&mut self) {
         if let Some(path) = self.namespace_memory_path.clone() {
             let result = match &self.state_writer {
                 Some(writer) => writer.save_namespace(self.namespace_memory.snapshot(), path),

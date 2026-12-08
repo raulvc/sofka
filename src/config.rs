@@ -227,12 +227,12 @@ pub struct LogsConfig {
     pub json_view: String,
     pub record_time_format: Option<String>,
     pub record_time_zone: String,
-    /// External formatter for the pretty step of the logs `J` cycle, as argv
-    /// without a shell (like `ui.notify.command`). The record payload arrives
-    /// on stdin, or as a whole argument wherever a `$LINE` placeholder
-    /// appears. Non-JSON records, non-zero exits, empty or non-UTF-8 output,
-    /// and missing binaries fall back to the raw line. Configuring it starts
-    /// log views in the `pretty` step of the cycle.
+    // External formatter for the pretty step of the logs `J` cycle, as argv
+    // without a shell (like `ui.notify.command`). The record payload arrives
+    // on stdin, or as a whole argument wherever a `$LINE` placeholder
+    // appears. Non-JSON records, non-zero exits, empty or non-UTF-8 output,
+    // and missing binaries fall back to the raw line. Configuring it starts
+    // log views in the `pretty` step of the cycle.
     pub format_command: Vec<String>,
 }
 
@@ -251,18 +251,18 @@ impl Default for LogsConfig {
     }
 }
 
-/// Event-view controls.
-///
-/// ```toml
-/// [events]
-/// time_zone = "local" # local, utc, or an IANA name (America/Sao_Paulo)
-/// ```
+// Event-view controls.
+//
+// ```toml
+// [events]
+// time_zone = "local" # local, utc, or an IANA name (America/Sao_Paulo)
+// ```
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct EventsConfig {
-    /// Zone event timestamps render in: `local` (the system zone), `utc`, or
-    /// an IANA name such as `America/Sao_Paulo`. Validated by
-    /// [`events_warnings`].
+    // Zone event timestamps render in: `local` (the system zone), `utc`, or
+    // an IANA name such as `America/Sao_Paulo`. Validated by
+    // [`events_warnings`].
     pub time_zone: String,
 }
 
@@ -274,8 +274,8 @@ impl Default for EventsConfig {
     }
 }
 
-/// Resolve an event `time_zone` value: `utc`, `local`, or an IANA name.
-/// `None` means the name is not a known zone.
+// Resolve an event `time_zone` value: `utc`, `local`, or an IANA name.
+// `None` means the name is not a known zone.
 pub fn resolve_time_zone(name: &str) -> Option<jiff::tz::TimeZone> {
     match name {
         "utc" => Some(jiff::tz::TimeZone::UTC),
@@ -284,8 +284,8 @@ pub fn resolve_time_zone(name: &str) -> Option<jiff::tz::TimeZone> {
     }
 }
 
-/// Report an unknown `[events] time_zone`, so a typo shows at load instead of
-/// silently rendering UTC.
+// Report an unknown `[events] time_zone`, so a typo shows at load instead of
+// silently rendering UTC.
 pub fn events_warnings(cfg: &EventsConfig) -> Vec<String> {
     let mut warnings = Vec::new();
     if resolve_time_zone(&cfg.time_zone).is_none() {
@@ -297,8 +297,7 @@ pub fn events_warnings(cfg: &EventsConfig) -> Vec<String> {
     warnings
 }
 
-/// The `[logs] json_view` values, in `J` order.
-
+// The `[logs] json_view` values, in `J` order.
 pub const JSON_VIEWS: &[&str] = &["raw", "record", "pretty"];
 
 pub fn check_record_time_format(format: &str) -> Result<(), jiff::Error> {
@@ -792,17 +791,17 @@ pub struct ViewColumnConfig {
     pub width: Option<u16>,
     pub align: Option<String>,
     pub default: Option<String>,
-    /// Per-value foreground colors for text cells: exact cell value → color
-    /// spec (a skin swatch name or `#rrggbb`). Values not listed keep the
-    /// row's color. Applies to `text` columns; unknown colors warn and are
-    /// ignored.
-    ///
-    /// ```toml
-    /// [[views."v1/pods".columns]]
-    /// name = "KIND"
-    /// path = "/metadata/labels/routing"
-    /// colors = { canary = "yellow", hotfix = "#ff00ff" }
-    /// ```
+    // Per-value foreground colors for text cells: exact cell value → color
+    // spec (a skin swatch name or `#rrggbb`). Values not listed keep the
+    // row's color. Applies to `text` columns; unknown colors warn and are
+    // ignored.
+    //
+    // ```toml
+    // [[views."v1/pods".columns]]
+    // name = "KIND"
+    // path = "/metadata/labels/routing"
+    // colors = { canary = "yellow", hotfix = "#ff00ff" }
+    // ```
     pub colors: Option<std::collections::BTreeMap<String, String>>,
     #[serde(flatten)]
     pub unknown_fields: std::collections::BTreeMap<String, serde::de::IgnoredAny>,

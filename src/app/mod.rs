@@ -145,7 +145,7 @@ pub enum Mode {
     DocFilter,
     Help,
     Namespaces,
-    /// Recently visited namespaces for the context (`H`): pick one to switch.
+    // Recently visited namespaces for the context (`H`): pick one to switch.
     RecentNamespaces,
     Contexts,
     SortPicker,
@@ -1407,11 +1407,11 @@ pub struct LogsView {
     raw_bytes: usize,
     byte_cap: usize,
     record_time: logs::RecordTime,
-    /// Configured external formatter (`[logs] format_command`); empty = the
-    /// built-in pretty-printer.
+    // Configured external formatter (`[logs] format_command`); empty = the
+    // built-in pretty-printer.
     pub format_command: Vec<String>,
-    /// Sticky: the formatter binary failed to spawn once, so later records
-    /// skip the attempt instead of re-failing per line.
+    // Sticky: the formatter binary failed to spawn once, so later records
+    // skip the attempt instead of re-failing per line.
     format_broken: bool,
     pub stopped: bool,
     pub fullscreen: bool,
@@ -2117,7 +2117,7 @@ pub struct App {
     pub ns_state: ListState,
     pub namespace_favorites: Vec<String>,
     pub recent_namespaces: HashMap<String, VecDeque<String>>,
-    /// Zone event timestamps render in, resolved from `[events] time_zone`.
+    // Zone event timestamps render in, resolved from `[events] time_zone`.
     pub events_zone: jiff::tz::TimeZone,
     pub ns_filter: String,
 

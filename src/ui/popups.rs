@@ -185,8 +185,8 @@ pub(super) fn draw_namespaces(frame: &mut Frame, app: &mut App, area: Rect) {
     );
 }
 
-/// Recently visited namespaces for the context (`H`), newest first. The
-/// current one is marked, so re-picking it reads as a no-op choice.
+// Recently visited namespaces for the context (`H`), newest first. The
+// current one is marked, so re-picking it reads as a no-op choice.
 pub(super) fn draw_recent_namespaces(frame: &mut Frame, app: &mut App, area: Rect) {
     let show_scrollbars = app.scrollbars_visible();
     let items: Vec<Text> = app

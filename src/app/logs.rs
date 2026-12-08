@@ -84,11 +84,11 @@ impl LogLineMeta {
 }
 
 pub(super) const JSON_CACHE_LIMIT: usize = 8 * 1024 * 1024;
-/// Records passed as a `$LINE` argument cannot exceed the kernel's
-/// per-argument limit (Linux rejects one argv string over 128 KiB); a larger
-/// record falls back to raw for itself instead of failing the spawn and
-/// disabling the formatter. Stdin-piped tools take any size, and the shared
-/// cache budget bounds what any formatted output may keep.
+// Records passed as a `$LINE` argument cannot exceed the kernel's
+// per-argument limit (Linux rejects one argv string over 128 KiB); a larger
+// record falls back to raw for itself instead of failing the spawn and
+// disabling the formatter. Stdin-piped tools take any size, and the shared
+// cache budget bounds what any formatted output may keep.
 const ARGV_RECORD_LIMIT: usize = 128 * 1024;
 
 impl LogLineMeta {
@@ -804,9 +804,9 @@ impl LogsView {
         self.set_json(self.json.next());
     }
 
-    /// Start the `J` cycle at the pretty step: a configured external
-    /// formatter means the user wants formatted output without pressing `J`
-    /// first (fork: `[logs] format_command`).
+    // Start the `J` cycle at the pretty step: a configured external
+    // formatter means the user wants formatted output without pressing `J`
+    // first (fork: `[logs] format_command`).
     pub fn seed_pretty(&mut self) {
         self.json = JsonView::Pretty;
     }

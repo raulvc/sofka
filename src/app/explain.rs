@@ -1115,12 +1115,8 @@ pub(super) async fn gather_explain(
     let plural = source.kind.ar.plural.as_str();
     let mut warning = None;
     let gathered = gather_evidence(&source.client, plural, &obj, kinds, &mut warning).await;
-    let findings = crate::explain::explain(&gathered.evidence(
-        &source.kind.ar.kind,
-        plural,
-        &obj,
-        time_zone,
-    ));
+    let findings =
+        crate::explain::explain(&gathered.evidence(&source.kind.ar.kind, plural, &obj, time_zone));
     Ok(Explained {
         source: obj,
         findings,

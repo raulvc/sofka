@@ -1174,8 +1174,8 @@ where
         .collect()
 }
 
-/// The events document, newest first, with each row marked by whether its
-/// Event is `Normal`.
+// The events document, newest first, with each row marked by whether its
+// Event is `Normal`.
 pub(super) fn event_document<'a, I>(
     events: I,
     events_v1: bool,
@@ -1270,8 +1270,8 @@ pub(super) fn event_time(event: &DynamicObject, events_v1: bool) -> String {
         .unwrap_or_default()
 }
 
-/// `2026-10-06 07:00:05` in the configured zone. Unparsable input (a
-/// non-RFC 3339 fallback value) shows as written.
+// `2026-10-06 07:00:05` in the configured zone. Unparsable input (a
+// non-RFC 3339 fallback value) shows as written.
 pub(super) fn compact_event_time(raw: &str, zone: &jiff::tz::TimeZone) -> String {
     raw.parse::<jiff::Timestamp>()
         .ok()

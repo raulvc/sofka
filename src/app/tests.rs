@@ -14639,6 +14639,36 @@ async fn recent_namespaces_modal_opens_on_h_and_switches_newest_first() {
 }
 
 #[tokio::test]
+async fn recent_namespaces_persist_across_restart() {
+    let dir = std::env::temp_dir().join(format!("sofka-recents-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("namespaces.toml");
+
+    let (mut app, _rx) = test_app();
+    app.cluster.context = "test".into();
+    app.namespace_memory_path = Some(path.clone());
+    app.set_namespace("alpha".into());
+    app.set_namespace("beta".into());
+    app.set_namespace("gamma".into());
+    drop(app);
+
+    // A fresh session loads the persisted recents: H works right away.
+    let (mut app, _rx) = test_app();
+    app.cluster.context = "test".into();
+    app.namespace_memory = crate::nsmem::NamespaceMemory::load(&path);
+    assert_eq!(
+        app.recent_namespace_list(),
+        ["gamma".to_string(), "beta".into(), "alpha".into()]
+    );
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    assert_eq!(app.mode, Mode::RecentNamespaces);
+    app.handle_key(press(KeyCode::Enter)).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+    assert_eq!(app.namespace, "gamma");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn recent_namespaces_modal_closes_with_escape() {
     let (mut app, _rx) = test_app();
     app.set_namespace("ops".into());

@@ -782,7 +782,7 @@ impl ViewSpec {
             .is_some_and(|c| matches!(c.sort, ColumnSort::NodePoolUsage(_)))
     }
 
-    /// Per-value color map of a custom column, if it has one.
+    // Per-value color map of a custom column, if it has one.
     pub fn color_at(
         &self,
         idx: usize,

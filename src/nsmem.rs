@@ -1,3 +1,15 @@
+// Remembered namespace per context, persisted across restarts.
+//
+// Picking a namespace (`n`, `0`, `:ns`, `:<kind> <ns>`) records the choice
+// for the active context in `<state-dir>/namespaces.toml`, so the next
+// for the active context in `<state-dir>/namespaces.toml`, so the next
+// launch — and the next `:ctx` switch back — lands where you left off. The
+// same file keeps each context's recently visited namespaces (newest
+// first), so the `H` modal survives a restart. Like sort memory, this is a
+// separate state file: sofka never rewrites the user's config, and
+// `default_namespace` there stays the fallback for a context with no
+// remembered pick. `-n`/`-A` on the CLI always win.
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,15 +23,23 @@ const ALL: &str = "all";
 #[serde(default)]
 pub struct NamespaceMemory {
     pub contexts: BTreeMap<String, String>,
+    // Recently visited namespaces per context, newest first. Bounded to
+    // [`MAX_RECENT_NAMESPACES`] entries.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub recents: BTreeMap<String, Vec<String>>,
     #[serde(skip)]
     dirty: BTreeMap<String, Arc<AtomicBool>>,
 }
 
 impl PartialEq for NamespaceMemory {
     fn eq(&self, other: &Self) -> bool {
-        self.contexts == other.contexts
+        self.contexts == other.contexts && self.recents == other.recents
     }
 }
+
+// How many recently visited namespaces each context keeps, in the session
+// deque and in the state file alike.
+pub const MAX_RECENT_NAMESPACES: usize = 8;
 
 impl NamespaceMemory {
     pub fn default_path() -> PathBuf {
@@ -51,6 +71,9 @@ impl NamespaceMemory {
         Ok(())
     }
 
+    // Apply newer pending changes without losing earlier pending keys.
+    // Recents only ever overwrite when the newer snapshot carries them, so
+    // a contexts-only save cannot wipe recorded history.
     pub(crate) fn merge_pending(&mut self, newer: &Self) {
         for (key, saved) in &newer.dirty {
             if saved.load(Ordering::Relaxed) {
@@ -60,6 +83,9 @@ impl NamespaceMemory {
                 Some(value) => self.contexts.insert(key.clone(), value.clone()),
                 None => self.contexts.remove(key),
             };
+            if let Some(value) = newer.recents.get(key) {
+                self.recents.insert(key.clone(), value.clone());
+            }
             self.dirty.insert(key.clone(), Arc::clone(saved));
         }
     }
@@ -87,6 +113,34 @@ impl NamespaceMemory {
         true
     }
 
+    // Record `namespace` at the front of `context`'s recents (deduped,
+    // bounded). Returns whether anything changed, so callers can skip the
+    // disk write. Empty contexts and namespaces are never recorded.
+    pub fn note_recent(&mut self, context: &str, namespace: &str) -> bool {
+        if context.is_empty() || namespace.is_empty() {
+            return false;
+        }
+        let ns = namespace.to_string();
+        let mut list = self.recents.get(context).cloned().unwrap_or_default();
+        list.retain(|r| r != &ns);
+        list.insert(0, ns);
+        list.truncate(MAX_RECENT_NAMESPACES);
+        if self.recents.get(context) == Some(&list) {
+            return false;
+        }
+        self.recents.insert(context.to_string(), list);
+        self.dirty
+            .insert(context.to_string(), Arc::new(AtomicBool::new(false)));
+        true
+    }
+
+    // The recorded recents for `context`, newest first.
+    pub fn get_recents(&self, context: &str) -> Vec<String> {
+        self.recents.get(context).cloned().unwrap_or_default()
+    }
+
+    // The remembered namespace for `context`, if any; the empty string means
+    // all namespaces. Accepts the same `all`/`*` spellings the palette does.
     pub fn get(&self, context: &str) -> Option<String> {
         let v = self.contexts.get(context)?.trim();
         Some(match v {
@@ -252,6 +306,56 @@ mod tests {
             resolve_namespace(None, true, None, None, None, "default"),
             "default"
         );
+    }
+
+    #[test]
+    fn note_recent_dedupes_bounds_and_persists() {
+        let mut m = NamespaceMemory::default();
+        assert!(m.note_recent("prod", "payments"));
+        assert!(m.note_recent("prod", "checkout"));
+        assert!(m.note_recent("prod", "payments"));
+        assert_eq!(m.get_recents("prod"), ["payments", "checkout"]);
+        assert!(
+            !m.note_recent("prod", "payments"),
+            "unchanged reports no change"
+        );
+        assert!(
+            !m.note_recent("", "payments"),
+            "empty context is not recorded"
+        );
+        assert!(
+            !m.note_recent("prod", ""),
+            "empty namespace is not recorded"
+        );
+
+        for i in 0..12 {
+            m.note_recent("prod", &format!("ns-{i}"));
+        }
+        assert_eq!(m.get_recents("prod").len(), MAX_RECENT_NAMESPACES);
+        assert_eq!(m.get_recents("prod")[0], "ns-11");
+
+        let dir = scratch("recents-roundtrip");
+        let path = dir.join("namespaces.toml");
+        m.save(&path).unwrap();
+        let loaded = NamespaceMemory::load(&path);
+        assert_eq!(loaded.get_recents("prod"), m.get_recents("prod"));
+    }
+
+    #[test]
+    fn contexts_only_save_keeps_recorded_recents() {
+        let dir = scratch("recents-merge");
+        let path = dir.join("namespaces.toml");
+        let mut noted = NamespaceMemory::default();
+        assert!(noted.note_recent("prod", "payments"));
+        noted.save(&path).unwrap();
+        // A later session records only the last pick; the merge must not
+        // wipe the recents that earlier sessions wrote.
+        let mut picker = NamespaceMemory::load(&path);
+        assert!(picker.set("prod", "checkout"));
+        picker.save(&path).unwrap();
+        let loaded = NamespaceMemory::load(&path);
+        assert_eq!(loaded.get_recents("prod"), ["payments"]);
+        assert_eq!(loaded.get("prod"), Some("checkout".into()));
     }
 
     #[test]

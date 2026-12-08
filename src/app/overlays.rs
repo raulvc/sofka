@@ -675,8 +675,8 @@ impl App {
         }
     }
 
-    /// `x` in the port-forward picker: stop the running forward that matches
-    /// the selected mapping without a detour through `:pf`.
+    // `x` in the port-forward picker: stop the running forward that matches
+    // the selected mapping without a detour through `:pf`.
     pub(super) fn stop_picker_forward(&mut self) {
         let Some(i) = self.pf_picker_state.selected() else {
             return;
@@ -705,8 +705,8 @@ impl App {
         self.flash_err = false;
     }
 
-    /// Does the picker mapping in `label` currently have a running forward?
-    /// Drives the `● ` marker in the picker, matching the `:pf` view.
+    // Does the picker mapping in `label` currently have a running forward?
+    // Drives the `● ` marker in the picker, matching the `:pf` view.
     pub(crate) fn picker_forward_active(&self, label: &str) -> bool {
         if label == "Custom…" {
             return false;
