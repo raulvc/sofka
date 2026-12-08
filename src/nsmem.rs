@@ -23,10 +23,15 @@ const ALL: &str = "all";
 #[serde(default)]
 pub struct NamespaceMemory {
     pub contexts: BTreeMap<String, String>,
-    // Recently visited namespaces per context, newest first. Bounded to
-    // [`MAX_RECENT_NAMESPACES`] entries.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub recents: BTreeMap<String, Vec<String>>,
+    // Recently visited namespaces per context with their visit times.
+    // Bounded to [`MAX_RECENT_NAMESPACES`] namespaces per context and
+    // [`MAX_RECORDED_VISITS`] visits per namespace.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        with = "recents_format"
+    )]
+    pub recents: BTreeMap<String, BTreeMap<String, NamespaceVisits>>,
     #[serde(skip)]
     dirty: BTreeMap<String, Arc<AtomicBool>>,
 }
@@ -37,9 +42,104 @@ impl PartialEq for NamespaceMemory {
     }
 }
 
-// How many recently visited namespaces each context keeps, in the session
-// deque and in the state file alike.
+// How many recently visited namespaces each context keeps, in the state
+// file and in the switcher alike.
 pub const MAX_RECENT_NAMESPACES: usize = 8;
+
+// Visits recorded per namespace for the score: enough to tell a daily
+// driver from a one-off without the file growing per switch.
+const MAX_RECORDED_VISITS: usize = 10;
+
+// Per-namespace visit history: epoch seconds of recent visits, newest
+// first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceVisits {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visits: Vec<i64>,
+}
+
+// Mozilla-style frecency buckets, scaled to a namespace switcher: each
+// recorded visit scores by its age, and the namespace's score is the sum.
+// Visit times are epoch milliseconds, so rapid switches keep their order.
+const HOUR: i64 = 3_600_000;
+
+pub fn frecency_score(visits: &[i64], now: i64) -> i64 {
+    visits
+        .iter()
+        .map(|&t| match (now - t).max(0) {
+            age if age < 4 * HOUR => 4,
+            age if age < 24 * HOUR => 3,
+            age if age < 96 * HOUR => 2,
+            age if age < 240 * HOUR => 1,
+            _ => 0,
+        })
+        .sum()
+}
+
+// Backward compatible shape for the `recents` table: the pre-frecency
+// format stored one ordered list of names per context, the current format
+// stores visit times per namespace.
+mod recents_format {
+    use super::{NamespaceVisits, now_secs};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Names(BTreeMap<String, Vec<String>>),
+        Timed(BTreeMap<String, BTreeMap<String, NamespaceVisits>>),
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<String, BTreeMap<String, NamespaceVisits>>, D::Error> {
+        match Raw::deserialize(d)? {
+            Raw::Timed(map) => Ok(map),
+            Raw::Names(map) => {
+                // Each name keeps its list position as its age: the first
+                // entry counts as visited now, each following one a minute
+                // earlier, so the old newest-first ordering survives the
+                // upgrade.
+                let now = now_secs();
+                Ok(map
+                    .into_iter()
+                    .map(|(ctx, names)| {
+                        let inner = names
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, name)| {
+                                (
+                                    name,
+                                    NamespaceVisits {
+                                        visits: vec![now - 60_000 * i as i64],
+                                    },
+                                )
+                            })
+                            .collect();
+                        (ctx, inner)
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<String, BTreeMap<String, NamespaceVisits>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        map.serialize(s)
+    }
+}
+
+// Epoch seconds for the migration path; the app passes explicit times
+// everywhere else so tests stay deterministic.
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 impl NamespaceMemory {
     pub fn default_path() -> PathBuf {
@@ -113,30 +213,87 @@ impl NamespaceMemory {
         true
     }
 
-    // Record `namespace` at the front of `context`'s recents (deduped,
-    // bounded). Returns whether anything changed, so callers can skip the
-    // disk write. Empty contexts and namespaces are never recorded.
-    pub fn note_recent(&mut self, context: &str, namespace: &str) -> bool {
+    // Record a visit to `namespace` in `context` at `now`. Returns whether
+    // anything changed, so callers can skip the disk write. Empty contexts
+    // and namespaces are never recorded.
+    pub fn note_recent(&mut self, context: &str, namespace: &str, now: i64) -> bool {
         if context.is_empty() || namespace.is_empty() {
             return false;
         }
-        let ns = namespace.to_string();
-        let mut list = self.recents.get(context).cloned().unwrap_or_default();
-        list.retain(|r| r != &ns);
-        list.insert(0, ns);
-        list.truncate(MAX_RECENT_NAMESPACES);
-        if self.recents.get(context) == Some(&list) {
+        let before = self.recents.get(context).cloned().unwrap_or_default();
+        let inner = self.recents.entry(context.to_string()).or_default();
+        let visits = inner.entry(namespace.to_string()).or_default();
+        visits.visits.insert(0, now);
+        visits.visits.truncate(MAX_RECORDED_VISITS);
+        // Housekeeping: namespaces whose visits all aged out drop off, and
+        // the list keeps only the strongest MAX_RECENT_NAMESPACES.
+        inner.retain(|_, v| frecency_score(&v.visits, now) > 0);
+        if inner.len() > MAX_RECENT_NAMESPACES {
+            let mut ranked: Vec<(String, i64, i64)> = inner
+                .iter()
+                .map(|(ns, v)| {
+                    (
+                        ns.clone(),
+                        frecency_score(&v.visits, now),
+                        v.visits.first().copied().unwrap_or(0),
+                    )
+                })
+                .collect();
+            ranked.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+            let keep: std::collections::HashSet<String> = ranked
+                .into_iter()
+                .take(MAX_RECENT_NAMESPACES)
+                .map(|e| e.0)
+                .collect();
+            inner.retain(|ns, _| keep.contains(ns));
+        }
+        if self.recents.get(context) == Some(&before) {
             return false;
         }
-        self.recents.insert(context.to_string(), list);
         self.dirty
             .insert(context.to_string(), Arc::new(AtomicBool::new(false)));
         true
     }
 
-    // The recorded recents for `context`, newest first.
-    pub fn get_recents(&self, context: &str) -> Vec<String> {
-        self.recents.get(context).cloned().unwrap_or_default()
+    // Re-key every recorded value after a context rename, so the last pick
+    // and the recents follow the new name. Both sides flag as pending: the
+    // old key must vanish from the file and the new one must appear.
+    pub fn rename_context(&mut self, old: &str, new: &str) {
+        if old == new || old.is_empty() || new.is_empty() {
+            return;
+        }
+        if let Some(v) = self.contexts.remove(old) {
+            self.contexts.insert(new.to_string(), v);
+            self.dirty
+                .insert(new.to_string(), Arc::new(AtomicBool::new(false)));
+        }
+        if let Some(v) = self.recents.remove(old) {
+            self.recents.insert(new.to_string(), v);
+            self.dirty
+                .insert(new.to_string(), Arc::new(AtomicBool::new(false)));
+        }
+        self.dirty
+            .insert(old.to_string(), Arc::new(AtomicBool::new(false)));
+    }
+
+    // The recorded recents for `context`, strongest by frecency first.
+    // Ties (one visit each, same freshness) keep the newest visit on top.
+    pub fn get_recents(&self, context: &str, now: i64) -> Vec<String> {
+        let Some(inner) = self.recents.get(context) else {
+            return Vec::new();
+        };
+        let mut ranked: Vec<(String, i64, i64)> = inner
+            .iter()
+            .map(|(ns, v)| {
+                (
+                    ns.clone(),
+                    frecency_score(&v.visits, now),
+                    v.visits.first().copied().unwrap_or(0),
+                )
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+        ranked.into_iter().map(|e| e.0).collect()
     }
 
     // The remembered namespace for `context`, if any; the empty string means
@@ -309,36 +466,64 @@ mod tests {
     }
 
     #[test]
-    fn note_recent_dedupes_bounds_and_persists() {
+    fn frecency_orders_by_frequency_then_recency() {
         let mut m = NamespaceMemory::default();
-        assert!(m.note_recent("prod", "payments"));
-        assert!(m.note_recent("prod", "checkout"));
-        assert!(m.note_recent("prod", "payments"));
-        assert_eq!(m.get_recents("prod"), ["payments", "checkout"]);
-        assert!(
-            !m.note_recent("prod", "payments"),
-            "unchanged reports no change"
-        );
-        assert!(
-            !m.note_recent("", "payments"),
-            "empty context is not recorded"
-        );
-        assert!(
-            !m.note_recent("prod", ""),
-            "empty namespace is not recorded"
-        );
+        let now = 1_800_000_000_000;
+        let hour = 3_600_000;
+        // payments: three visits yesterday (score 9); scratch: one just now
+        // (4). Frequency beats raw recency.
+        m.note_recent("prod", "payments", now - 27 * hour);
+        m.note_recent("prod", "payments", now - 26 * hour);
+        m.note_recent("prod", "payments", now - 25 * hour);
+        m.note_recent("prod", "scratch", now);
+        assert_eq!(m.get_recents("prod", now), ["payments", "scratch"]);
 
-        for i in 0..12 {
-            m.note_recent("prod", &format!("ns-{i}"));
-        }
-        assert_eq!(m.get_recents("prod").len(), MAX_RECENT_NAMESPACES);
-        assert_eq!(m.get_recents("prod")[0], "ns-11");
+        // Two more visits today lift scratch above the daily driver.
+        m.note_recent("prod", "scratch", now);
+        m.note_recent("prod", "scratch", now);
+        assert_eq!(m.get_recents("prod", now), ["scratch", "payments"]);
+        assert!(!m.note_recent("", "scratch", now), "empty context skipped");
+        assert!(!m.note_recent("prod", "", now), "empty namespace skipped");
 
         let dir = scratch("recents-roundtrip");
         let path = dir.join("namespaces.toml");
         m.save(&path).unwrap();
         let loaded = NamespaceMemory::load(&path);
-        assert_eq!(loaded.get_recents("prod"), m.get_recents("prod"));
+        assert_eq!(loaded.get_recents("prod", now), m.get_recents("prod", now));
+    }
+
+    #[test]
+    fn stale_visits_drop_out_and_the_list_stays_bounded() {
+        let mut m = NamespaceMemory::default();
+        let now = 1_800_000_000_000;
+        let day = 24 * 3_600_000;
+        // Twelve namespaces, one visit each, spaced a day apart.
+        for i in 0..12 {
+            m.note_recent("prod", &format!("ns-{i:02}"), now - i * day);
+        }
+        let recents = m.get_recents("prod", now);
+        assert_eq!(recents.len(), MAX_RECENT_NAMESPACES);
+        // ns-11 sits eleven days back: past the last bucket, dropped.
+        assert!(!recents.contains(&"ns-11".to_string()));
+        assert_eq!(recents[0], "ns-00");
+    }
+
+    #[test]
+    fn pre_frecency_files_keep_their_ordering() {
+        let dir = scratch("recents-migration");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("namespaces.toml");
+        std::fs::write(
+            &path,
+            "[recents]\nprod = [\"gamma\", \"beta\", \"alpha\"]\n",
+        )
+        .unwrap();
+        let m = NamespaceMemory::load(&path);
+        let now = 1_800_000_000;
+        assert_eq!(
+            m.get_recents("prod", now),
+            ["gamma".to_string(), "beta".into(), "alpha".into()]
+        );
     }
 
     #[test]
@@ -346,7 +531,8 @@ mod tests {
         let dir = scratch("recents-merge");
         let path = dir.join("namespaces.toml");
         let mut noted = NamespaceMemory::default();
-        assert!(noted.note_recent("prod", "payments"));
+        let now = 1_800_000_000;
+        assert!(noted.note_recent("prod", "payments", now));
         noted.save(&path).unwrap();
         // A later session records only the last pick; the merge must not
         // wipe the recents that earlier sessions wrote.
@@ -354,7 +540,7 @@ mod tests {
         assert!(picker.set("prod", "checkout"));
         picker.save(&path).unwrap();
         let loaded = NamespaceMemory::load(&path);
-        assert_eq!(loaded.get_recents("prod"), ["payments"]);
+        assert_eq!(loaded.get_recents("prod", now), ["payments"]);
         assert_eq!(loaded.get("prod"), Some("checkout".into()));
     }
 
