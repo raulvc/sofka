@@ -88,8 +88,8 @@ pub struct UserColumn {
     pub condition_field: Option<String>,
     pub default: Option<String>,
     pub regex: Option<regex::Regex>,
-    /// Per-value foreground colors for text cells: exact cell value → color.
-    /// Empty = every value keeps the row's color.
+    // Per-value foreground colors for text cells: exact cell value → color.
+    // Empty = every value keeps the row's color.
     pub colors: HashMap<String, crate::theme::CellColor>,
 }
 

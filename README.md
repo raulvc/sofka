@@ -14,7 +14,8 @@
 >   ANSI colors pass through; oversized or failing records fall back to the
 >   raw line.
 > - **`H` opens recent namespaces** — a floating modal with the namespaces you
->   switched to in this context, newest first; Enter switches.
+>   switched to in this context, newest first; Enter switches. Persists across
+>   restarts via the namespace state file.
 > - **Event timestamps in your time zone** — `[events] time_zone = "local"`
 >   (default), `utc`, or an IANA name such as `America/Sao_Paulo`.
 > - **`x` stops a port-forward from the `f` picker** — `● ` marks the mapping

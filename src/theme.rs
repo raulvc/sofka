@@ -50,7 +50,7 @@ macro_rules! palette_swatches {
             }
         }
 
-        /// Every swatch name, for config validation.
+        // Every swatch name, for config validation.
         pub const SWATCH_NAMES: &[&str] = &[$(stringify!($field),)+];
 
         $(pub fn $field() -> Color {
@@ -598,17 +598,17 @@ pub fn transitional_row_color() -> Color {
     peach()
 }
 
-/// A per-value color for custom table columns: a skin swatch name (resolved
-/// at render time so a live `:skin` switch re-colors mapped values) or a
-/// literal `#rrggbb` that bypasses the skin.
+// A per-value color for custom table columns: a skin swatch name (resolved
+// at render time so a live `:skin` switch re-colors mapped values) or a
+// literal `#rrggbb` that bypasses the skin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CellColor {
     Swatch(String),
     Fixed(Color),
 }
 
-/// Parse a color spec as accepted by per-column `colors` maps: `#rrggbb`
-/// hex or a skin swatch name (e.g. `yellow`).
+// Parse a color spec as accepted by per-column `colors` maps: `#rrggbb`
+// hex or a skin swatch name (e.g. `yellow`).
 pub fn parse_color_spec(spec: &str) -> Option<CellColor> {
     let spec = spec.trim();
     if let Some(color) = parse_hex(spec) {
@@ -620,17 +620,17 @@ pub fn parse_color_spec(spec: &str) -> Option<CellColor> {
         .then_some(CellColor::Swatch(name))
 }
 
-/// Resolve a swatch name against the active palette.
+// Resolve a swatch name against the active palette.
 pub fn swatch_color(name: &str) -> Option<Color> {
     palette().get(name)
 }
 
-/// Colorize a status-like string (pod phase, node condition, etc.) for the
-/// STATUS badge itself. Terminal/faded states (Succeeded, Terminating) match
-/// their [`row_color`] counterpart so the badge blends into the already-faded
-/// row instead of popping green/yellow and contradicting it; active states
-/// (healthy, pending, error) keep a distinct pop color so they stand out
-/// against the row tint.
+// Colorize a status-like string (pod phase, node condition, etc.) for the
+// STATUS badge itself. Terminal/faded states (Succeeded, Terminating) match
+// their [`row_color`] counterpart so the badge blends into the already-faded
+// row instead of popping green/yellow and contradicting it; active states
+// (healthy, pending, error) keep a distinct pop color so they stand out
+// against the row tint.
 pub fn status_color(s: &str) -> Color {
     with_lowercase(s, |s| {
         if s == "ready,schedulingdisabled" {

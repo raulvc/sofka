@@ -290,7 +290,8 @@ include those conditions. Row filters can search the route paths.
 - **Recent namespaces** - `H` opens a floating modal with the namespaces you
   switched to in the current context, newest first. Enter switches to the
   selected one through the ordinary switch path; esc or `q` closes the modal.
-  History builds per context for the session and stays bounded.
+  History builds per context and persists in the namespace state file
+  (`namespaces.toml`), bounded to the most recent eight.
 - **Live watch** of any kind through `kube::runtime::watcher`, streamed into an
   in-memory store. Watch requests use uncompressed responses to avoid gzip
   stream errors. List requests retain gzip compression. TCP keepalive fails
