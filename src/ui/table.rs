@@ -237,7 +237,6 @@ pub(super) fn draw_table(frame: &mut Frame, app: &mut App, area: Rect) {
                 .is_none_or(|si| app.view_spec().is_text_searchable_at(si))
         })
         .collect();
-=======
     let cell_colors: Vec<_> = (0..headers.len())
         .map(|i| {
             i.checked_sub(ns_off)
