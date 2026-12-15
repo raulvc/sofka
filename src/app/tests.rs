@@ -15130,6 +15130,57 @@ async fn recent_namespaces_persist_across_restart() {
 }
 
 #[tokio::test]
+async fn recent_namespaces_modal_filters_as_you_type() {
+    let (mut app, _rx) = test_app();
+    app.set_namespace("alpha".into());
+    app.set_namespace("beta".into());
+    app.set_namespace("gamma".into());
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+
+    // "al" fuzzy-matches only alpha, and frecency order is preserved.
+    for c in "al".chars() {
+        app.handle_key(press(KeyCode::Char(c))).unwrap();
+    }
+    assert_eq!(app.filtered_recent_namespaces(), ["alpha".to_string()]);
+    app.handle_key(press(KeyCode::Enter)).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+    assert_eq!(app.namespace, "alpha");
+}
+
+#[tokio::test]
+async fn recent_namespaces_modal_filter_clears_before_closing() {
+    let (mut app, _rx) = test_app();
+    app.set_namespace("alpha".into());
+    app.set_namespace("beta".into());
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    for c in "al".chars() {
+        app.handle_key(press(KeyCode::Char(c))).unwrap();
+    }
+    assert_eq!(app.filtered_recent_namespaces(), ["alpha".to_string()]);
+
+    // The first esc clears the filter, the second one closes the modal.
+    app.handle_key(press(KeyCode::Esc)).unwrap();
+    assert!(app.recent_filter.is_empty());
+    assert_eq!(app.mode, Mode::RecentNamespaces);
+    app.handle_key(press(KeyCode::Esc)).unwrap();
+    assert_eq!(app.mode, Mode::Table);
+}
+
+#[tokio::test]
+async fn recent_namespaces_modal_filter_without_a_match_picks_nothing() {
+    let (mut app, _rx) = test_app();
+    app.set_namespace("alpha".into());
+    app.handle_key(press(KeyCode::Char('H'))).unwrap();
+    for c in "zzz".chars() {
+        app.handle_key(press(KeyCode::Char(c))).unwrap();
+    }
+    assert!(app.filtered_recent_namespaces().is_empty());
+    app.handle_key(press(KeyCode::Enter)).unwrap();
+    assert_eq!(app.mode, Mode::RecentNamespaces);
+    assert_eq!(app.namespace, "alpha");
+}
+
+#[tokio::test]
 async fn recent_namespaces_modal_closes_with_escape() {
     let (mut app, _rx) = test_app();
     app.set_namespace("ops".into());

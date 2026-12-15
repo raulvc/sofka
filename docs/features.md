@@ -288,7 +288,8 @@ include those conditions. Row filters can search the route paths.
   Enter on a namespace opens its Pods list. Esc returns to the Namespaces list
   and restores its filter and selected row.
 - **Recent namespaces** - `H` opens a floating modal with the namespaces you
-  switched to in the current context, ordered by frecency: every switch
+  switched to in the current context, ordered by frecency, with a
+  type-to-filter that keeps frecency order. Every switch
   scores a visit by its age (the last 4 hours weigh most, then a day, four
   days, ten), and the daily driver rises above a one-off no matter which
   you used last. Enter switches to the selected one through the ordinary

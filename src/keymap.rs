@@ -763,6 +763,7 @@ const TEXT_SCOPES: &[&str] = &[
     "sort_picker",
     "copy_picker",
     "namespaces",
+    "recent_namespaces",
     "context_filter",
 ];
 const NAVIGATION_ACTIONS: &[Action] = &[

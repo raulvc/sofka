@@ -2185,6 +2185,8 @@ pub struct App {
     // keep a strictly increasing order in the frecency list.
     last_visit_ms: i64,
     pub ns_filter: String,
+    // Type-to-filter buffer for the recent-namespaces modal (`H`).
+    pub recent_filter: String,
 
     pub ctx_list: Vec<String>,
     pub ctx_state: ListState,
@@ -2568,6 +2570,7 @@ impl App {
             events_zone: jiff::tz::TimeZone::system(),
             last_visit_ms: 0,
             ns_filter: String::new(),
+            recent_filter: String::new(),
             ctx_list: Vec::new(),
             ctx_state: ListState::default(),
             ctx_filter: String::new(),

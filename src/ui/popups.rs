@@ -190,7 +190,7 @@ pub(super) fn draw_namespaces(frame: &mut Frame, app: &mut App, area: Rect) {
 pub(super) fn draw_recent_namespaces(frame: &mut Frame, app: &mut App, area: Rect) {
     let show_scrollbars = app.scrollbars_visible();
     let items: Vec<Text> = app
-        .recent_namespace_list()
+        .filtered_recent_namespaces()
         .iter()
         .map(|n| {
             let current = n == &app.namespace;
@@ -216,7 +216,14 @@ pub(super) fn draw_recent_namespaces(frame: &mut Frame, app: &mut App, area: Rec
         (44, 20),
         items,
         Span::styled(
-            format!(" Recent namespaces · {} ", app.cluster.context),
+            if app.recent_filter.is_empty() {
+                format!(" Recent namespaces · {} ", app.cluster.context)
+            } else {
+                format!(
+                    " Recent namespaces · {} · /{}_ ",
+                    app.cluster.context, app.recent_filter
+                )
+            },
             theme::title(),
         ),
         &mut app.ns_state,

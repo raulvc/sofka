@@ -157,16 +157,42 @@ impl App {
             return;
         }
         self.mode = Mode::RecentNamespaces;
+        self.recent_filter.clear();
         self.ns_state.select(Some(0));
     }
 
-    // Keys in the recent-namespaces modal: navigate and pick. Enter hands
-    // the choice to the ordinary switch path, so it records the pick again
-    // (moving it to the front) and restarts watches like every switch does.
+    // The recents list narrowed by the type-to-filter buffer. Frecency
+    // ordering stays: the filter only removes names, it never re-ranks.
+    pub fn filtered_recent_namespaces(&self) -> Vec<String> {
+        if self.recent_filter.is_empty() {
+            return self.recent_namespace_list();
+        }
+        self.recent_namespace_values()
+            .into_iter()
+            .filter(|ns| self.matcher.score(ns, &self.recent_filter).is_some())
+            .collect()
+    }
+
+    // Keys in the recent-namespaces modal: type to filter, navigate, pick.
+    // Enter hands the choice to the ordinary switch path, so it records the
+    // pick again and restarts watches like every switch does. The first esc
+    // clears the filter, a second one closes, like the namespace switcher.
     pub(super) fn key_recent_namespaces(&mut self, key: KeyInput) {
-        let len = self.recent_namespace_list().len();
+        if edit_action(key.action, &mut self.recent_filter) {
+            self.ns_state.select(Some(0));
+            return;
+        }
+        let len = self.filtered_recent_namespaces().len();
         match (key.action, key.code) {
-            (Some(Action::Back), _) | (Some(Action::Close), _) => self.mode = Mode::Table,
+            (Some(Action::Back), _) => {
+                if self.recent_filter.is_empty() {
+                    self.mode = Mode::Table;
+                } else {
+                    self.recent_filter.clear();
+                    self.ns_state.select(Some(0));
+                }
+            }
+            (Some(Action::Close), _) => self.mode = Mode::Table,
             (Some(Action::Down), _) => list_step(&mut self.ns_state, len, true),
             (Some(Action::Up), _) => list_step(&mut self.ns_state, len, false),
             (Some(a @ (Action::PageDown | Action::HalfPageDown)), _) => list_page(
@@ -182,10 +208,18 @@ impl App {
                 false,
             ),
             (Some(Action::Accept), _) => {
-                let list = self.recent_namespace_list();
+                let list = self.filtered_recent_namespaces();
                 if let Some(ns) = self.ns_state.selected().and_then(|i| list.get(i).cloned()) {
                     self.set_namespace(ns);
                 }
+            }
+            (Some(Action::Backspace), _) => {
+                self.recent_filter.pop();
+                self.ns_state.select(Some(0));
+            }
+            (None, KeyCode::Char(c)) if key.is_text() => {
+                self.recent_filter.push(c);
+                self.ns_state.select(Some(0));
             }
             _ => {}
         }

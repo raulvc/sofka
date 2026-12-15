@@ -734,6 +734,7 @@ for those operations.
 | ---------------- | ---------------- |
 | `accept`         | `enter`          |
 | `back`           | `esc`            |
+| `backspace`      | `backspace`, `ctrl-h` |
 | `close`          | `q`              |
 | `down`           | `j`, `down`      |
 | `half_page_down` | unbound          |
